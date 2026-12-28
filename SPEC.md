@@ -34,6 +34,12 @@ No autonomous merge, deployment or rollback, no dependency on private legal repo
 
 Demonstrate a synthetic failed build through a proposed PR, independent checks, human merge and separate human-authorized deployment. Reject a replayed approval against a new digest. Revoke the agent token and show that a human can still recover the last approved release.
 
+## Development installation
+
+The [Podman](deploy/README.md) and [Kubernetes](deploy/k8s/README.md) deployments implement a development subset of FAC-2 through FAC-5. A private GitLab CE project has separate repository readers for Jenkins and Argo CD. A push to `main` identifies one commit. Jenkins reads a ConfigMap as data, compares the branch head, records the digest in Nexus Repository OSS Core and Factory MLflow, and creates a review item in Plane Community. Replaying the same event reuses matching evidence. A mismatch must fail. Argo CD can sync ConfigMaps into the demo namespace only, under manual control. No workflow promotes a candidate or grants a merge approval.
+
+Factory and `omega-stack` have independent MLflow 3.19 installations, PostgreSQL credentials, artifacts, Skill registries, traces and agent memory. Factory never discovers or falls back to the production-side tracking service. Each environment supports the [same application adapter](deploy/agents/README.md) for redacted tool spans, scoped thread checkpoints and consent-based facts with expiry and deletion. A missing database is an error. Integration with Gortex synchronization and Hindsight Local Memory remains open.
+
 ## Open details
 
-Evaluate GitHub or GitLab, Jenkins, Sonatype Nexus OSS and Argo CD against the human approval boundary. Evaluate Plane and OpenProject first, with Odoo as an alternative. Decide enterprise engineering-memory retention before enabling broader sharing.
+Implement the untrusted change checks, human approval binding, notification delivery and rollback rehearsal in the [plan](docs/superpowers/plans/2026-12-20-omega-factory.md). Decide enterprise engineering-memory retention before enabling broader sharing. Review the maintenance risk of Nexus OSS Core before widening access.

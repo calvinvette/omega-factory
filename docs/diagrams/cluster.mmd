@@ -1,0 +1,25 @@
+flowchart TB
+  Operator[Cluster operator] -->|explicit context| Installer[Staged installer]
+  Installer --> Factory
+  Installer --> Argo
+  subgraph Factory [Factory namespace]
+    Client[Authorized client pod] -->|selected TLS ports| TLS[Optional TLS gateway]
+    TLS --> Services[ClusterIP services]
+    Services --> GitLab[GitLab]
+    Services --> Apps[Jenkins, Nexus, Plane,<br/>tracking and memory]
+    Apps --> PVC[(Private claims)]
+  end
+  subgraph Argo [Argo CD namespace]
+    Repo[Repo server]
+    Controller[Application controller]
+    Server[Argo CD server]
+    Server --> Repo
+    Controller --> Repo
+  end
+  Repo -->|read source| GitLab
+  subgraph Target [Demo namespace]
+    Marker[Demo ConfigMap]
+  end
+  Controller -->|only after manual sync| Marker
+  classDef target fill:#dcfce7,stroke:#15803d,color:#14532d
+  class Marker,TLS target

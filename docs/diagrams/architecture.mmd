@@ -1,0 +1,24 @@
+flowchart TB
+  User[Reviewer or operator] -->|HTTPS 8445| Edge[Identity edge]
+  User -->|sign-in and TOTP| KC[Keycloak]
+  Edge --> Access[Factory Access]
+  Access -->|introspection| KC
+  Admin[Native maintenance] -->|HTTPS| TLS[Platform TLS]
+  TLS --> Gateway[Private Factory gateway]
+  Gateway --> Tools[Six native endpoints]
+  Access -->|scoped operations| Tools
+  Tools --> Git[GitLab CE]
+  Tools --> CI[Jenkins]
+  Tools --> Nexus[Nexus OSS]
+  Tools --> ML[Factory MLflow]
+  Tools --> Plane[Plane Community]
+  Tools --> Argo[Argo CD]
+  Plane --> Data[(Plane database, cache,<br/>queue and uploads)]
+  ML --> State[(Factory tracking DB<br/>and artifacts)]
+  Argo --> API[Private K3s API]
+  Agent[Development agent] --> ML
+  Agent --> Memory[(Factory memory DB)]
+  classDef access fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+  classDef data fill:#dcfce7,stroke:#15803d,color:#14532d
+  class Access,Gateway,TLS,Edge access
+  class Data,Memory,State data

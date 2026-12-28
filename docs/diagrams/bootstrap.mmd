@@ -1,0 +1,17 @@
+sequenceDiagram
+  actor Operator
+  participant CLI as Factory operator CLI
+  participant Engine as Native Podman
+  participant Tools as Private applications
+  participant Checks as Candidate checks
+  Operator->>CLI: make dev or make up
+  CLI->>CLI: Validate settings and preserve existing credentials
+  CLI->>Engine: Start dependencies, applications and migration
+  Engine-->>CLI: Health and completion status
+  CLI->>Tools: Reconcile repositories, users and scoped integrations
+  Tools->>Checks: Compare the trusted main revision
+  Checks-->>Operator: Evidence and manual sync state
+  opt Private Identity connection installed
+    CLI->>Engine: Install restricted runtime secret and start Factory Access
+    Engine-->>Operator: Application readiness
+  end

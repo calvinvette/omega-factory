@@ -1,0 +1,37 @@
+name: Verify Factory
+on:
+  push:
+    branches: [main, feat/factory-identity]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  factory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the operator and browser test environment
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt playwright==1.66.1
+          .venv/bin/python -m playwright install --with-deps chromium
+          if ! command -v htpasswd >/dev/null; then sudo apt-get install -y apache2-utils; fi
+      - name: Check Python, shell, permissions and simulated browser evidence
+        run: FACTORY_TEST_BROWSER=1 make quality
+      - name: Validate disposable Compose settings and private cluster resources
+        run: |
+          make configure-setup-ci
+          make config CONTAINER_ENGINE=docker
+          make -s render IMAGE_TAG=ci > "$RUNNER_TEMP/factory.yaml"
+          .venv/bin/python - "$RUNNER_TEMP/factory.yaml" <<'PY'
+          import sys, yaml
+          with open(sys.argv[1]) as stream:
+              docs = [doc for doc in yaml.safe_load_all(stream) if doc]
+          assert any(doc['kind'] == 'Deployment' for doc in docs)
+          assert not any(doc['kind'] == 'Secret' for doc in docs)
+          assert all(doc['spec']['type'] == 'ClusterIP' for doc in docs if doc['kind'] == 'Service')
+          PY

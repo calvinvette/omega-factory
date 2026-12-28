@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Omega Factory</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><nav aria-label="Workspace">
+    <a class="brand" href="/" aria-label="Factory home">
+      <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#a4efdf"/><g fill="none" stroke="#123243" stroke-width="2.2"><path d="M10 20v-5a6 6 0 0 1 6-6h6m4 7v5a6 6 0 0 1-6 6h-6"/><circle cx="10" cy="23" r="3"/><circle cx="26" cy="13" r="3"/><circle cx="18" cy="18" r="3"/></g></svg>
+      Omega <span>Factory</span>
+    </a>
+    <div class="links"><a id="hostui" hidden>HostUI <span aria-hidden="true">↗</span></a>
+      <button id="account" aria-haspopup="dialog" hidden><span id="avatar"></span><span id="username"></span><span aria-hidden="true">⌄</span></button>
+    </div>
+  </nav></header>
+  <main>
+    <p id="notice" role="status" aria-live="polite">Connecting to Omega…</p>
+    <section id="welcome" hidden>
+      <div><div class="overline">Omega Factory</div><h1>Build verification</h1>
+        <p id="intro">Follow a change from its Git commit to the evidence you need for a deployment review.</p>
+        <button class="primary" id="signin">Sign in with Omega <span aria-hidden="true">→</span></button>
+        <button id="retry" hidden>Try again</button>
+      </div>
+      <svg class="diagram" viewBox="0 0 440 280" role="img" aria-label="A branch joins the main build and passes three checks">
+        <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.2" fill="#7f9eae" opacity=".37"/></pattern></defs>
+        <rect width="440" height="280" fill="url(#dots)"/>
+        <g stroke-width="3" fill="none"><path d="M10 150h420" stroke="#5ad9c9"/><path d="M90 150c50 0 26-80 80-80h39c52 0 22 80 81 80M210 150c48 0 24 60 80 60h90" stroke="#838ffb"/></g>
+        <g fill="#14293e" stroke-width="3" stroke="#5ad9c9"><circle cx="90" cy="150" r="10"/><circle cx="210" cy="150" r="10"/><circle cx="175" cy="70" r="9" stroke="#aab4ff"/><circle cx="380" cy="210" r="9" stroke="#aab4ff"/></g>
+        <circle cx="320" cy="150" r="36" fill="#112537" stroke="#46786e"/><circle cx="320" cy="150" r="25" fill="#a4efdf"/>
+        <path d="m309 150 7 7 15-16" fill="none" stroke="#105448" stroke-linecap="round" stroke-width="4"/>
+      </svg>
+    </section>
+    <section id="workspace" hidden>
+      <div class="headline"><div><div class="overline">root / factory-demo</div><h1>Build verification</h1></div>
+        <div class="buttons"><button id="refresh"><span class="rotate" aria-hidden="true">↻</span> Refresh</button><button class="primary" id="verify" hidden>Run verification</button></div>
+      </div>
+      <div class="summary"><div class="heading"><h2 id="summary"></h2><span id="permission"></span></div>
+        <div class="metadata"><code id="revision"></code><span id="checked"></span></div>
+      </div>
+      <div class="heading"><h2>Pipeline evidence</h2><span id="count"></span></div>
+      <ol id="checks"></ol>
+      <p class="foot">Tool links open the native sign-in pages. Verification never deploys a change. An operator reviews the candidate in Argo CD before syncing.</p>
+    </section>
+  </main>
+  <dialog id="profile" aria-labelledby="profile-heading">
+    <div class="heading"><h2 id="profile-heading">Omega account</h2><form method="dialog"><button aria-label="Close">×</button></form></div>
+    <strong id="name"></strong><code id="subject"></code><p id="role"></p>
+    <a id="security" target="_blank" rel="noopener noreferrer">Profile and security ↗</a>
+    <a id="linked" target="_blank" rel="noopener noreferrer">Linked accounts ↗</a>
+    <button id="logout">Sign out of Omega</button>
+  </dialog>
+  <noscript>Enable JavaScript to sign in with Omega.</noscript>
+</body>
+</html>

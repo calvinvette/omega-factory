@@ -6,17 +6,25 @@
 
 **Architecture** · Development profiles and review workers share versioned configuration. A separate release identity checks artifact provenance and human approval. Tracker, memory and delivery adapters fail independently.
 
-**Tech stack** · Devcontainers, AGENTS.md, skills, MCP, HLM, Gortex and the Core Notifications Hub. Evaluate GitHub or GitLab, Jenkins, Sonatype Nexus OSS and Argo CD for the release path.
+**Tech stack** · GitLab CE, Jenkins, Sonatype Nexus Repository OSS Core, Argo CD, Plane Community, MLflow and PostgreSQL. Planned development tools include devcontainers, AGENTS.md, skills, MCP, HLM, Gortex and the Core Notifications Hub.
 
 **Spec** · [Factory requirements](../../../SPEC.md).
 
 ## Global constraints
 
-Agents may submit proposals and open pull requests. Humans merge and deploy. No private case evidence in engineering memory, test artifacts or notifications. The steps below define planned artifacts and controls, not currently configured branch protections.
+Agents may submit proposals and open pull requests. Humans merge and deploy. No private case evidence in engineering memory, test artifacts or notifications. Unchecked items describe future controls. A successful demo establishes no production branch protections.
 
 ## Review focus
 
 Test untrusted PRs, altered artifacts after approval, missing HLM project context, delivery retries and a failed promotion that leaves different environments on different versions.
+
+## Development baseline
+
+- [x] Build the [Podman deployment](../../../deploy/README.md) and [Kubernetes installer](../../../deploy/k8s/README.md) with private credentials, durable volumes, health checks and API admission tests.
+- [x] Verify a synthetic main-branch event with GitLab, Jenkins, Nexus, MLflow and Plane. Restrict Argo CD to manual demo ConfigMap sync. Test denied credentials, immutable evidence and replay.
+- [x] Keep Factory MLflow and PostgreSQL independent of Stack. Verify Skill drafts, tool-call traces, scoped memory and deletion using `make verify-agents`.
+- [ ] Rehearse the full installation on a dedicated Kubernetes worker cluster with the deployment registry and storage provider selected by the operator.
+- [ ] Integrate Gortex synchronization and Hindsight Local Memory independently using the [adapter checklist](../../../deploy/agents/README.md#todo).
 
 ## 1. Reproducible development · FAC-1, FAC-4
 
@@ -32,6 +40,6 @@ Test untrusted PRs, altered artifacts after approval, missing HLM project contex
 
 ## 3. Delivery and audit · FAC-3, FAC-5
 
-- [ ] Compare Plane, OpenProject and Odoo in `adapters/tracker/decision.md` using issue linkage, access control, webhook replay, hosting and operating cost. Build one adapter against recorded events. Do not assume all three are required.
+- [ ] Extend the Plane Community integration from commit review items to proposed change, human approval, deployment and rollback events. Test the adapter against recorded, redacted events.
 - [ ] Add `tests/delivery/` for a webhook outage after a successful release. Retry the notification by stable event ID and confirm no additional deploy. Display actual per-environment state after a partial rollout.
 - [ ] Introduce `make test-policy` for the authorization matrix and `make test-delivery` for simulated provider outages. Attach results and an example sanitized release record. Have a human operator rehearse recovery with agent credentials revoked.

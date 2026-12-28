@@ -1,0 +1,22 @@
+# Eclipse-licensed OSS Core. The packaged Community Edition is a different product.
+FROM docker.io/library/python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS assembly
+ARG VERSION=3.98.1-01
+ARG CENTRAL=https://repo.maven.apache.org/maven2/org/sonatype/nexus
+WORKDIR /build
+ADD ${CENTRAL}/common/assemblies/nexus-base-overlay/${VERSION}/nexus-base-overlay-${VERSION}.zip overlay.zip
+ADD ${CENTRAL}/selfhosted/assemblies/nexus-repository-core/${VERSION}/nexus-repository-core-${VERSION}.jar core.jar
+RUN echo '0b16c44a931722931d1d0fdb33c9f821b550016cc8cad53fb7a72c4f2ca048bb  overlay.zip' | sha256sum -c - \
+ && echo '219571e64858890add7d9830a7b2c84e0971e37e88f3c95223f5ca96bdb7b502  core.jar' | sha256sum -c - \
+ && python -m zipfile -e overlay.zip . \
+ && mv "nexus-base-overlay-${VERSION}" nexus \
+ && mv core.jar nexus/bin/nexus.jar && chmod 0444 nexus/bin/nexus.jar
+
+FROM docker.io/library/eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
+COPY --from=assembly /build/nexus /opt/sonatype/nexus
+WORKDIR /opt/sonatype/nexus
+RUN mkdir -p /opt/sonatype/sonatype-work /nexus-data && chown 200:200 /nexus-data \
+ && ln -s /nexus-data /opt/sonatype/sonatype-work/nexus3
+ENV HOME=/nexus-data
+USER 200:200
+EXPOSE 8081
+ENTRYPOINT ["java","-Xms256m","-Xmx768m","-XX:MaxDirectMemorySize=256m","-XX:ActiveProcessorCount=2","-Dnexus.skipDefaultRepositories=true","-Duser.home=/nexus-data","-Dkaraf.data=/nexus-data","-Dkaraf.log=/nexus-data/log","--enable-native-access=ALL-UNNAMED","-jar","bin/nexus.jar"]
