@@ -37,9 +37,12 @@ class AgentMemory(unittest.TestCase):
         network = 'factory-agent-test-' + secrets.token_hex(6)
         podman('network', 'create', network)
         self.addCleanup(podman, 'network', 'rm', network)
-        cid = podman('run', '--rm', '-d', '--network', network, '--network-alias', 'agent-db',
+        cid = podman('run', '--rm', '-d', '--image-volume=tmpfs',
+                     '--network', network, '--network-alias', 'agent-db',
                      '--env', 'POSTGRES_PASSWORD', '--env', 'POSTGRES_DB=omega_agent', image)
-        self.addCleanup(podman, 'rm', '-f', cid)
+        self.addCleanup(podman, 'rm', '-f', '--volumes', cid)
+        mounts = podman('inspect', '--format', '{{range .Mounts}}{{.Type}} {{end}}', cid)
+        self.assertNotIn('volume', mounts.split(), 'Use ephemeral storage for the test database')
         for attempt in range(60):
             try:
                 podman('exec', cid, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')

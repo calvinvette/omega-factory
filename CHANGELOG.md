@@ -12,5 +12,7 @@
 
 ### Changed
 
+- The native agent-memory restore test uses ephemeral PostgreSQL storage and checks that the fixture cannot leave a persistent database volume behind.
+
 - Factory keeps development credentials, metadata, traces and artifacts separate from Stack. Retain the private configuration when upgrading an existing installation.
 - Bootstrap checks previously provisioned identities and repeat deliveries. Gateway and Jenkins images set explicit read permissions on packaged application files so builds from restrictive checkouts remain usable by the container user.
