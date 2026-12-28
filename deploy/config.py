@@ -32,6 +32,26 @@ def env_path():
     return Path(os.environ.get('FACTORY_ENV_FILE') or ROOT / '.env').absolute()
 
 
+def browser_env(values):
+    """Build exact gateway hosts and browser origins from the same validated names."""
+    primary = values['PUBLIC_HOST']
+    hosts = list(dict.fromkeys([primary, '127.0.0.1', 'localhost', *values['PUBLIC_ALIASES'].split(',')]))
+    for host in hosts:
+        if (len(host) > 253 or any(not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+                                   for label in host.split('.'))):
+            raise ValueError('PUBLIC_HOST and PUBLIC_ALIASES must contain only DNS names or IPv4 addresses')
+        if re.fullmatch(r'[0-9.]+', host) and ipaddress.IPv4Address(host).is_unspecified:
+            raise ValueError('0.0.0.0 is a bind address. Use a reachable hostname or address for browser links.')
+    plane, mlflow = values['PLANE_PORT'], values['MLFLOW_PORT']
+    return {
+        'FACTORY_GATEWAY_HOSTS': ' '.join(hosts),
+        'FACTORY_PLANE_AUTHORITY_RE': primary.replace('.', '[.]') + ':' + plane,
+        'FACTORY_PLANE_ORIGINS': ','.join(f'http://{h}:{plane}' for h in hosts),
+        'FACTORY_MLFLOW_HOSTS': ','.join(f'{h}:{mlflow}' for h in hosts),
+        'FACTORY_MLFLOW_ORIGINS': ','.join(f'http://{h}:{mlflow}' for h in hosts),
+    }
+
+
 def validate(values):
     if set(values) != set(DEFAULTS):
         raise ValueError('unexpected or missing settings, compare the installation with .env.example')
@@ -43,8 +63,7 @@ def validate(values):
         ipaddress.IPv4Address(values['BIND_HOST'])
     except ValueError:
         raise ValueError('invalid IPv4 bind address') from None
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', values['PUBLIC_HOST']):
-        raise ValueError('PUBLIC_HOST must be a hostname or IPv4 address')
+    browser_env(values)
     if not re.fullmatch(r'[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', values['PLANE_ADMIN_EMAIL']):
         raise ValueError('invalid Plane administrator email')
     if len({values[k] for k in PRIVATE}) != len(PRIVATE):

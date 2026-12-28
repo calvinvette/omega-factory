@@ -84,6 +84,8 @@ class Render:
                 self.public[key] = str(value)
         self.settings = yaml.safe_load(SETTINGS.read_text())
         self.services = yaml.safe_load((config.ROOT / 'compose.yml').read_text())['services']
+        # The public Podman gateway is outside the cluster installation's trust boundary.
+        self.services.pop('gateway')
         order = [s for stage in self.settings['stages'] for s in stage]
         if sorted(order) != sorted(set(self.services) - {'kube'}):
             raise ValueError('Kubernetes stages must cover every service exactly once')
@@ -107,6 +109,7 @@ class Render:
 
     def environment(self, name, credentials=None):
         env, protected = [], {}
+        public = {**self.public, **config.browser_env(self.public)}
         for key, value in self.services[name].get('environment', {}).items():
             if key.startswith('KUBERNETES_SERVICE_'):
                 continue
@@ -116,7 +119,7 @@ class Render:
                 if credentials is not None:
                     protected[key] = PARAM.sub(lambda m: credentials[m[1]], value)
             else:
-                env.append({'name': key, 'value': PARAM.sub(lambda m: self.public[m[1]], value)})
+                env.append({'name': key, 'value': PARAM.sub(lambda m: public[m[1]], value)})
         return env, protected
 
     def secrets(self, credentials):

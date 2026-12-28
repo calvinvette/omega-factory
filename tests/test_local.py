@@ -34,12 +34,23 @@ class Configuration(unittest.TestCase):
         env = dict(line.split('=', 1) for line in original.splitlines() if line and not line.startswith('#'))
         values = [env[key] for key in ('GITLAB_ROOT_PASSWORD', 'JENKINS_ADMIN_PASSWORD',
                   'NEXUS_ADMIN_PASSWORD', 'ARGOCD_ADMIN_PASSWORD', 'PLANE_ADMIN_PASSWORD',
-                  'MLFLOW_DB_PASSWORD', 'PLANE_DB_PASSWORD', 'GITLAB_WEBHOOK_TOKEN')]
+                  'MLFLOW_DB_PASSWORD', 'MLFLOW_UI_PASSWORD', 'PLANE_DB_PASSWORD', 'GITLAB_WEBHOOK_TOKEN')]
         self.assertEqual(len(set(values)), len(values))
         output += self.invoke('status')
         for value in values:
             self.assertGreaterEqual(len(value), 32)
             self.assertNotIn(value, output)
+
+    def test_bind_address_is_distinct_from_browser_hosts(self):
+        self.invoke('setup')
+        self.invoke('update', '-k', 'PUBLIC_HOST', '-v', 'factory.example.test')
+        self.invoke('update', '-k', 'PUBLIC_ALIASES', '-v', '192.168.1.55,100.65.43.21,factory.local')
+        self.invoke('update', '-k', 'BIND_HOST', '-v', '0.0.0.0')
+        original = self.path.read_bytes()
+        for value in ('0.0.0.0', '*', 'name:1234', '.invalid', 'bad..host', 'foo,', 'x y', 'x/{env.SECRET}'):
+            self.invoke('update', '-k', 'PUBLIC_ALIASES', '-v', value, ok=False)
+        self.invoke('update', '-k', 'PUBLIC_HOST', '-v', '0.0.0.0', ok=False)
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_invalid_update_is_atomic_and_duplicates_are_refused(self):
         self.invoke('setup')
@@ -82,6 +93,40 @@ class Deployment(unittest.TestCase):
             checked = subprocess.check_output(['systemd-run', '--user', '--pipe', '--wait', '--quiet', *info], env=api_env)
             self.assertEqual(checked, native)
 
+    @unittest.skipUnless(os.environ.get('FACTORY_TEST_NATIVE') == '1', 'requires native Podman')
+    def test_gateway_keeps_plane_login_on_alias_and_protects_mlflow(self):
+        from deploy.config import DEFAULTS, browser_env
+        from deploy.local import engine_env
+        _, env = engine_env()
+        settings = browser_env(dict(DEFAULTS, PUBLIC_HOST='vpn.example.test', PUBLIC_ALIASES='192.0.2.25'))
+        cmd = ['podman', '--remote=false']
+        image = subprocess.check_output([*cmd, 'build', '-q', str(ROOT / 'deploy/gateway')],
+                                        text=True, env=env, timeout=180).strip()
+        # Simulate Plane's bare-authority login redirect. No published ports, site credentials or external network.
+        script = '''
+            export MLFLOW_PASSWORD_HASH="$(printf %s disposable | caddy hash-password)"
+            caddy respond --listen :80 --status 302 --header 'Location: http://vpn.example.test:8183' >/dev/null 2>&1 &
+            caddy run --config /etc/caddy/Caddyfile >/dev/null 2>&1 &
+            for retry in $(seq 1 100); do
+                if wget -q -O /dev/null http://127.0.0.1:2019/health 2>/dev/null; then break; fi
+                sleep 0.1
+            done
+            probe() {
+                wget -S -T 2 -O /dev/null --header "Host: $2" http://127.0.0.1:$1/ 2>&1 || true
+            }
+            probe 8183 192.0.2.25:8183
+            probe 8183 unknown.invalid:8183
+            probe 15000 192.0.2.25:15000
+        '''
+        output = subprocess.check_output([
+            *cmd, 'run', '--rm', '--network', 'none', '--add-host', 'plane:127.0.0.1', '--entrypoint', 'sh',
+            '--env', 'FACTORY_GATEWAY_HOSTS=' + settings['FACTORY_GATEWAY_HOSTS'],
+            '--env', 'PLANE_AUTHORITY_RE=' + settings['FACTORY_PLANE_AUTHORITY_RE'], image, '-ec', script,
+        ], text=True, env=env, timeout=35)
+        self.assertIn('Location: http://192.0.2.25:8183', output)
+        self.assertIn('HTTP/1.1 421', output)
+        self.assertIn('HTTP/1.1 401', output)
+
     def test_version_is_compared_numerically_and_preview_servers_are_excluded(self):
         from deploy.local import compatible
         for version in ('3.18.0', '3.19.0', '3.100.1', '4.0.0'):
@@ -93,7 +138,17 @@ class Deployment(unittest.TestCase):
         data = yaml.safe_load((ROOT / 'compose.yml').read_text())
         services = data['services']
         published = {name for name, spec in services.items() if spec.get('ports')}
-        self.assertEqual(published, {'gitlab', 'jenkins', 'argocd-server', 'nexus', 'plane', 'factory-mlflow'})
+        self.assertEqual(published, {'gateway'})
+        gateway = services['gateway']
+        ports = gateway['ports']
+        self.assertEqual(len(ports), 6)
+        self.assertEqual({p.split('}:')[1] for p in ports}, {
+            '${GITLAB_PORT', '${JENKINS_PORT', '${ARGOCD_PORT', '${PLANE_PORT', '${MLFLOW_PORT', '${NEXUS_PORT',
+        })
+        self.assertTrue(gateway['read_only'])
+        self.assertEqual(gateway['cap_drop'], ['ALL'])
+        self.assertEqual({k for k in gateway['environment'] if 'PASSWORD' in k}, {'MLFLOW_UI_PASSWORD'})
+        self.assertFalse(any('MLFLOW_UI_PASSWORD' in str(spec) for name, spec in services.items() if name != 'gateway'))
         for name, spec in services.items():
             self.assertFalse(spec.get('privileged'), name)
             self.assertNotIn(':latest', spec['image'])

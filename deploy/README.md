@@ -20,7 +20,30 @@ make verify-agents
 
 `make configure-setup` fills missing settings from [the template](../.env.example) and writes an owner-only `.env` with mode `0600`. `FACTORY_ENV_FILE` selects an alternative private path. The file contains passwords and service tokens. Read it locally in a trusted editor. Keep it out of Git, screenshots and tickets. A repeated setup preserves credentials and removes the preliminary shared MLflow settings. `make configure-status` validates it without showing credentials.
 
-Choose public host and port settings before initialization. For example, `make configure-update KEY=MLFLOW_PORT VALUE=15001` changes the workstation port. The internal endpoint stays `http://factory-mlflow:5000`. Published services listen on loopback by default. To access the stack remotely, prefer SSH port forwarding so stored links, browser cookies and CORS origins remain valid. For example, from your workstation run the following with the SSH destination for your server.
+## LAN and VPN access
+
+The [gateway](gateway/Caddyfile) is the only Podman container that publishes ports. It forwards GitLab, Jenkins, Nexus, Argo CD, Plane and MLflow on the six configured ports. Databases, queues, object storage and the Kubernetes API have no host port. Kubernetes deployments use the separate private [port-forwarding workflow](k8s/README.md).
+
+Use the following sequence for an existing installation. Replace the example names and IP addresses with those of your host. On a new installation omit `make stop`. The setup command preserves existing passwords and adds the MLflow browser password on upgrade.
+
+```sh
+make configure-setup
+make stop
+make configure-update KEY=PUBLIC_HOST VALUE=factory.example.ts.net
+make configure-update KEY=PUBLIC_ALIASES VALUE=192.168.1.20,factory.local,100.64.0.20
+make configure-update KEY=BIND_HOST VALUE=0.0.0.0
+make dev
+make verify
+make verify-agents
+```
+
+`0.0.0.0` publishes on every IPv4 interface. Choose a `PUBLIC_HOST` reachable by the intended users for generated links. `PUBLIC_ALIASES` is a comma-separated list of other DNS names or IPv4 addresses with no ports, schemes, wildcards or spaces. The operator derives Plane and MLflow browser origins from these values and the configured ports. Loopback and `localhost` remain accepted. Run `make up` after changing addresses. Old reports retain their original URLs. On a client, for example, use `http://192.168.1.20:8183/omega/` or `http://factory.example.ts.net:8183/omega/`. To return to local access set both `BIND_HOST` and `PUBLIC_HOST` to `127.0.0.1`, set `PUBLIC_ALIASES` to `localhost`, then run `make up`.
+
+Restrict inbound traffic to trusted clients using your LAN firewall and VPN policy. The hostname checks reject unexpected hosts but do not restrict client IPs. These HTTP endpoints rely on a trusted transport. Prefer an encrypted VPN or SSH tunnel for credentials. Avoid exposing them to the Internet. This deployment does not modify firewall rules.
+
+The gateway requires HTTP Basic authentication on the published MLflow port, including on loopback. Use `admin` with `MLFLOW_UI_PASSWORD`. For an external SDK use `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` from a secret manager. Jenkins and agent checks use `http://factory-mlflow:5000` on the private container network. Keep those credentials out of URLs, command arguments and logs.
+
+For a loopback-only installation an SSH tunnel also works. From your workstation run the following with the SSH destination for your server.
 
 ```sh
 ssh -N -L 8929:127.0.0.1:8929 -L 8180:127.0.0.1:8180 -L 8181:127.0.0.1:8181 \
@@ -31,6 +54,7 @@ ssh -N -L 8929:127.0.0.1:8929 -L 8180:127.0.0.1:8180 -L 8181:127.0.0.1:8181 \
 
 | Service | Persistent state and purpose |
 |---|---|
+| Caddy 2.11.9 | Unprivileged gateway with a read-only filesystem. It checks allowed hostnames, forwards each application and protects the published MLflow API and UI. |
 | GitLab CE 19.7.0 | Omnibus with internal PostgreSQL, Redis, HTTP Git and separate `gitlab-config`, `gitlab-data`, `gitlab-logs` volumes. SSH and a registry are unnecessary for the demo. |
 | Jenkins 2.580.3 | `jenkins-home` holds credentials, job history and archived `report.json` files. A trusted image supplies the `factory-verify` job. |
 | Nexus Repository OSS Core 3.98.1-01 | `nexus-data` contains the private raw `factory-evidence` repository and local identities. [The OSS release line is no longer updated](https://github.com/sonatype/nexus-public/blob/main/README.md). Keep it isolated and review support before expanding use. |
@@ -57,7 +81,7 @@ The private Podman control plane uses [agentless K3s](https://docs.k3s.io/advanc
 - After an interrupted boot, fix the underlying issue and run `make up`. Use `make bootstrap` to retry provisioning on already running services. The scripts use GitLab Rails and Plane Django APIs from the pinned releases. Retest both integrations before upgrading. Preserve the managed project description, initial account names, storage policy and credential file. Investigate a mismatch before retrying.
 - If a build fails, check `factory-verify` in Jenkins. When a dependency recovers use the GitLab project webhook's **Test → Push events** action. Verify that the `main` revision still matches. Jenkins can resume a single matching `RUNNING` MLflow run or reuse a `FINISHED` one. It stops on failed, cancelled, deleted, conflicting or duplicate records. Investigate the history and create a corrected commit if needed. Never delete an old artifact to force a pass.
 - Provisioning checks the agent login over TCP and rejects unexpected database privileges. It also checks the Plane operator and Jenkins account memberships. The operator needs admin role 20 and Jenkins needs member role 15 in the workspace and project. Keep Jenkins out of the instance administrators. Resolve any differences with the original administrator and the matching credential backup before retrying.
-- Treat this Jenkins controller as trusted. The administrator controls all jobs. Never run untrusted PR code here or mount the container socket. The embedded services use private HTTP, and MLflow host validation provides no user authentication. Separate untrusted builds, enforce TLS and identity policy, and replace unsupported components before extending this environment beyond trusted development.
+- Treat this Jenkins controller as trusted. The administrator controls all jobs. Never run untrusted PR code here or mount the container socket. The embedded services use private HTTP. MLflow relies on the gateway for external authentication and trusts the internal container network. Separate untrusted builds, enforce TLS and identity policy, and replace unsupported components before extending this environment beyond trusted development.
 - Before updates stop Factory with `make stop`, take consistent snapshots of the `omega-factory_` named data volumes and back up `.env` separately in encrypted storage. Preserve the GitLab keys, Jenkins home, Nexus DB and blobs, PostgreSQL databases, MLflow artifacts, uploads and K3s data together. Restore into the same engine, volume names and image versions, then run `make up`, `make verify` and `make verify-agents`. Use `make dev` when rebuilding images. `make down` retains named volumes. Replacing `.env` alone does not rotate stored database or application credentials.
 
 See [Make commands](../docs/MAKEFILE.md) for build, test and installation details.

@@ -1,0 +1,56 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(factory_hosts) {
+	@unknown not host {$FACTORY_GATEWAY_HOSTS}
+	respond @unknown 421
+}
+
+:8929 {
+	import factory_hosts
+	reverse_proxy gitlab:80
+}
+
+:8180 {
+	import factory_hosts
+	reverse_proxy jenkins:8080
+}
+
+:8181 {
+	import factory_hosts
+	reverse_proxy nexus:8081
+}
+
+:8182 {
+	import factory_hosts
+	reverse_proxy argocd-server:8080
+}
+
+:8183 {
+	import factory_hosts
+	reverse_proxy plane:80 {
+		# Keep sign-in redirects on the browser's origin, including LAN and VPN aliases.
+		header_down Location "^http://{$PLANE_AUTHORITY_RE}($|[/?#])" "http://{http.request.hostport}$1"
+	}
+}
+
+:15000 {
+	route {
+		import factory_hosts
+		basic_auth {
+			admin {env.MLFLOW_PASSWORD_HASH}
+		}
+		reverse_proxy factory-mlflow:5000 {
+			header_up -Authorization
+		}
+	}
+}
+
+# Private liveness check for Podman. No host port is published for this listener.
+http://127.0.0.1:2019 {
+	bind 127.0.0.1
+	respond /health 200
+}

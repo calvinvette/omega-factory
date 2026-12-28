@@ -140,7 +140,8 @@ def check_build(runtime, sha, blob):
     if received != proof or json.loads(proof)['sha256'] != result.get('sha256'):
         raise ValueError('Jenkins or Nexus evidence does not match GitLab')
     origin = runtime.url('mlflow')
-    run = json.loads(request('GET', origin + '/api/2.0/mlflow/runs/get?run_id=' + result['run_id']))['run']
+    run = json.loads(request('GET', origin + '/api/2.0/mlflow/runs/get?run_id=' + result['run_id'],
+                             headers=getattr(runtime, 'mlflow_headers', {})))['run']
     tags = {t['key']: t['value'] for t in run['data']['tags']}
     if (run['info']['status'] != 'FINISHED' or tags['mlflow.source.git.commit'] != sha
             or tags['factory.sha256'] != result['sha256']):
@@ -171,7 +172,8 @@ def check_hook(runtime, sha):
 
 
 def verify(runtime):
-    if not compatible(request('GET', runtime.url('mlflow') + '/version').decode().strip()):
+    version = request('GET', runtime.url('mlflow') + '/version', headers=getattr(runtime, 'mlflow_headers', {}))
+    if not compatible(version.decode().strip()):
         raise ValueError('Factory requires MLflow 3.18.0 or later')
     instance = json.loads(request('GET', runtime.url('plane') + '/api/instances/'))
     if not instance['instance']['is_setup_done'] or instance['config']['enable_signup']:
@@ -189,7 +191,8 @@ def provision(runtime):
     memory.provision(runtime)
     for name, path in [('nexus', '/service/rest/v1/status'), ('mlflow', '/health'), ('plane', '/api/instances/'),
                        ('argocd', '/healthz'), ('gitlab', '/users/sign_in')]:
-        wait(name, lambda: request('GET', runtime.url(name) + path, timeout=8) is not None, timeout=900)
+        headers = getattr(runtime, 'mlflow_headers', {}) if name == 'mlflow' else {}
+        wait(name, lambda: request('GET', runtime.url(name) + path, headers=headers, timeout=8) is not None, timeout=900)
     wait('Jenkins job', lambda: jenkins(runtime, 'api/json?tree=name'))
     nexus(runtime)
     plane(runtime)

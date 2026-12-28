@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 
-from .config import DEFAULTS, ROOT, env_path, load
+from .config import DEFAULTS, ROOT, browser_env, env_path, load
+from .jenkins.build import basic
 
 PROJECT = 'omega-factory'
 NETWORK = PROJECT + '_default'
@@ -79,6 +80,7 @@ class Local:
         self.values = values
         self.engine, self.env = engine_env()
         self.uri = MLFLOW_URI
+        self.mlflow_headers = basic('admin', values['MLFLOW_UI_PASSWORD'])
 
     def run(self, *args, **kwargs):
         return sp.run([self.engine, *args], cwd=ROOT, env=self.env, check=True, **kwargs)
@@ -87,7 +89,7 @@ class Local:
     def connect(self):
         with provider(self.engine, self.env) as (cli, env):
             self.args = [*cli, '--env-file', str(env_path()), '-p', PROJECT, '-f', str(ROOT / 'compose.yml')]
-            self.provider_env = env
+            self.provider_env = {**env, **browser_env(self.values)}
             yield self
 
     def compose(self, *args, **kwargs):
@@ -99,7 +101,7 @@ class Local:
         self.compose('up', '-d', '--no-build', 'gitlab', 'nexus', 'kube', 'argocd-redis', 'plane', 'agent-db')
         from .argo import initialize
         initialize(self)
-        self.compose('up', '-d', '--no-build', 'argocd-server', 'argocd-application-controller', 'jenkins')
+        self.compose('up', '-d', '--no-build', 'argocd-server', 'argocd-application-controller', 'jenkins', 'gateway')
         from .bootstrap import provision
         provision(self)
 
@@ -113,7 +115,7 @@ class Local:
         return f'http://{host}:{self.values[service.upper() + "_PORT"]}'
 
     def build(self):
-        for name in ('nexus', 'jenkins', 'kube'):
+        for name in ('nexus', 'jenkins', 'kube', 'gateway'):
             self.run('build', '-f', f'deploy/{name}/Containerfile', '-t',
                      f'localhost/omega-factory-{name}:local', f'deploy/{name}')
 

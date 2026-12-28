@@ -52,7 +52,7 @@ The API server and controller use projected [service account tokens](https://kub
 
 ## Access and maintenance
 
-The installer opens temporary forwards for provisioning. `make forward` holds the six operator ports open until interrupted. The default offset avoids the local Podman ports. With the defaults, open GitLab at `127.0.0.1:18929`, Jenkins at `18180`, Nexus at `18181`, Argo CD at `18182`, Plane at `18183` and MLflow at `25000`, all over loopback HTTP. The account names match the [quick start](../../README.md). Stop existing forwards before deploying or running `make verify-cluster`.
+The installer opens temporary forwards for provisioning. `make forward` holds the six operator ports open until interrupted. The default offset avoids the local Podman ports. With the defaults, open GitLab at `127.0.0.1:18929`, Jenkins at `18180`, Nexus at `18181`, Argo CD at `18182`, Plane at `18183` and MLflow at `25000`, all over loopback HTTP. The application accounts match the [quick start](../../README.md) with one exception. The MLflow forward goes straight to the internal service and has no HTTP login. Keep forwards on loopback. The Podman gateway, `MLFLOW_UI_PASSWORD` and LAN settings apply only to the Podman installation. Stop existing forwards before deploying or running `make verify-cluster`.
 
 `make verify-cluster` compares the actual candidate across all six services. `make verify-cluster-agents` creates a temporary Job for the Skill, tool trace and agent memory checks. `OutOfSync` is expected until a human authorizes a demo sync. A green CI run does not perform that sync.
 

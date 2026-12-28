@@ -18,7 +18,7 @@ make verify
 make verify-agents
 ```
 
-On first boot `make dev` creates `.env` with private, unique passwords and tokens, builds the three local images, initializes the services and verifies a real GitLab push event through the demo. Allow several minutes for the images, migrations and service startup. Use `make up` after `make stop` and `make dev` after changing an image. `make down` preserves the named volumes.
+On first boot `make dev` creates `.env` with private, unique passwords and tokens, builds the four local images, initializes the services and verifies a real GitLab push event through the demo. Allow several minutes for the images, migrations and service startup. Use `make up` after `make stop` and `make dev` after changing an image. `make down` preserves the named volumes.
 
 | Local service | Operator login | Credential key in `.env` |
 |---|---|---|
@@ -27,9 +27,9 @@ On first boot `make dev` creates `.env` with private, unique passwords and token
 | [Nexus Repository OSS Core](http://127.0.0.1:8181/) | `admin` | `NEXUS_ADMIN_PASSWORD` |
 | [Argo CD](http://127.0.0.1:8182/) | `admin` | `ARGOCD_ADMIN_PASSWORD` |
 | [Plane Community](http://127.0.0.1:8183/omega/) | `PLANE_ADMIN_EMAIL` | `PLANE_ADMIN_PASSWORD` |
-| [Factory MLflow](http://127.0.0.1:15000/) | Trusted local clients only | No HTTP login |
+| [Factory MLflow](http://127.0.0.1:15000/) | `admin` | `MLFLOW_UI_PASSWORD` |
 
-These endpoints bind to loopback. Keep the local credential file private and back it up with the service data. Initial Argo state `OutOfSync` and `Missing` is expected for the pending demo ConfigMap. A green build grants no deployment rights.
+The Podman gateway publishes the six HTTP ports. New installations use loopback. For [LAN and VPN access](deploy/README.md#lan-and-vpn-access) set `BIND_HOST=0.0.0.0`, use a reachable `PUBLIC_HOST` for generated links and list additional addresses in `PUBLIC_ALIASES`. Replace `127.0.0.1` in the links above with one of those names when browsing remotely. Keep the local credential file private and back it up with the service data. Initial Argo state `OutOfSync` and `Missing` is expected for the pending demo ConfigMap. A green build grants no deployment rights.
 
 **Development scope** · This installation is intended for trusted operators. [Sonatype ended updates to OSS Core](https://github.com/sonatype/nexus-public/blob/main/README.md). Keep Nexus private. The [roadmap](docs/superpowers/plans/2026-12-20-omega-factory.md) identifies outstanding release controls and untrusted code isolation.
 

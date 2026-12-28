@@ -36,7 +36,7 @@ dev: ## Configure, build, start, provision and verify the Podman installation
 up: configure-status ## Start and reconcile using already built images
 	@$(LOCAL) up
 docker-run: up
-docker-build: configure-setup ## Build the Nexus, Jenkins and private Kubernetes API images
+docker-build: configure-setup ## Build the gateway, Nexus, Jenkins and private Kubernetes API images
 	@$(LOCAL) build
 bootstrap: ## Reconcile credentials and demo connections on running services
 	@$(LOCAL) bootstrap
@@ -56,7 +56,7 @@ down: ## Remove Factory containers and network, preserving volumes
 test: ## Run offline tests and the shared agent adapter suite
 	$(PY) -m unittest discover -s tests -v
 	$(PY) -m unittest discover -s deploy/agents -v
-test-native: ## Test native Podman health timers and a disposable PostgreSQL restore
+test-native: ## Test Podman gateway access, health timers and a disposable PostgreSQL restore
 	FACTORY_TEST_NATIVE=1 $(PY) -m unittest discover -s tests -p test_local.py -v
 	FACTORY_TEST_NATIVE=1 $(PY) -m unittest discover -s tests -p test_memory.py -v
 test-api: ## Check manifests, secrets and RBAC in a temporary K3s API after docker-build
