@@ -13,12 +13,12 @@ Run these commands from `omega-factory`. Use `make help` for a short list, [Podm
 | `make docker-build` | Build the Jenkins, Nexus and Podman K3s images. |
 | `make up` or `make docker-run` | Start using local images, run migrations, reconcile the demo and verify it. |
 | `make bootstrap` | Retry provisioning and verification against the running services. |
-| `make verify` | Check the main revision against the Jenkins report, Nexus evidence, MLflow run, Plane item and Argo CD comparison. Reject an invalid webhook. |
+| `make verify` | Check the main revision against the Jenkins report, Nexus evidence, MLflow run, Plane item and Argo CD comparison. Dry-run the same push with valid and invalid webhook credentials without queuing a build. |
 | `make verify-agents` | Exercise Skill artifacts, tool traces and private PostgreSQL memory. Leaves a draft Skill and synthetic traces. |
 | `make ps` and `make logs SERVICE=jenkins` | Inspect container status or recent service logs. Handle logs as private. |
 | `make stop` and `make down` | Stop the containers or remove containers and project network. Both retain named volumes. |
 | `make lint`, `make type-check`, `make test` | Run syntax and lint checks, mypy, or the offline test suites. `make quality` runs all three. |
-| `make test-native` | Test native health timer routing on Linux with Podman and user systemd. |
+| `make test-native` | Test native health timer routing and restored agent credentials on Linux with Podman and user systemd. Uses a disposable PostgreSQL container and a private test network. |
 | `make test-api` | Use a disposable K3s control plane for admission, Secret and permissions tests. Build the kube image first. |
 | `make render` | Print non-secret Kubernetes resources. The first render fetches a checksum-verified Argo CD manifest. |
 | `make docker-tag`, `make docker-push` | Tag the two custom Kubernetes images or tag and publish them. Set a real `IMAGE_REGISTRY` and a release `IMAGE_TAG`. |

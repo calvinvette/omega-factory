@@ -115,20 +115,27 @@ def tracking(origin, sha, links, checksum):
     else:
         experiment = json.loads(existing)['experiment']['experiment_id']
     runs = json.loads(request('POST', api + 'runs/search', data={
-        'experiment_ids': [experiment], 'max_results': 1, 'filter': f"tags.`mlflow.source.git.commit` = '{sha}'",
+        'experiment_ids': [experiment], 'max_results': 2, 'run_view_type': 'ALL',
+        'filter': f"tags.`mlflow.source.git.commit` = '{sha}'",
     })).get('runs', [])
-    tags = {'mlflow.source.git.commit': sha, 'mlflow.source.name': PROJECT, 'factory.sha256': checksum, **links}
+    identity = {'mlflow.source.git.commit': sha, 'mlflow.source.name': PROJECT, 'factory.sha256': checksum}
+    if len(runs) > 1:
+        raise ValueError('Multiple MLflow runs for this commit. Inspect the candidate before retrying.')
     if runs:
         info = runs[0]['info']
         recorded = {t['key']: t['value'] for t in runs[0]['data']['tags']}
-        if recorded.get('factory.sha256') != checksum:
+        if (info.get('experiment_id') != experiment or info.get('lifecycle_stage') != 'active'
+                or not identity.items() <= recorded.items()):
             raise ValueError('MLflow evidence mismatch')
     else:
+        tags = {**links, **identity}
         info = json.loads(request('POST', api + 'runs/create', data={
             'experiment_id': experiment, 'start_time': int(time.time() * 1000), 'run_name': 'verify-' + sha[:12],
             'tags': [{'key': key, 'value': value} for key, value in tags.items()],
         }))['run']['info']
-    if info['status'] != 'FINISHED':
+    if info['status'] not in ('RUNNING', 'FINISHED'):
+        raise ValueError('Refusing to replace the outcome of an existing MLflow run')
+    if info['status'] == 'RUNNING':
         request('POST', api + 'runs/update', data={'run_id': info['run_id'], 'status': 'FINISHED',
                                                    'end_time': int(time.time() * 1000)})
     return info['run_id']

@@ -1,3 +1,7 @@
+import os
+import secrets
+import subprocess
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -17,6 +21,49 @@ class AgentMemory(unittest.TestCase):
         self.assertIn('AGENT_PG_ADMIN_PASSWORD', db['environment']['POSTGRES_PASSWORD'])
         self.assertNotIn('AGENT_DB_PASSWORD', str(services))
         self.assertNotIn('AGENT_PG_ADMIN_PASSWORD', str({k: v for k, v in services.items() if k != 'agent-db'}))
+
+    @unittest.skipUnless(os.getenv('FACTORY_TEST_NATIVE') == '1', 'needs native Podman')
+    def test_restore_requires_the_limited_role_and_correct_password(self):
+        image = yaml.safe_load((ROOT / 'compose.yml').read_text())['services']['agent-db']['image']
+        env = dict(os.environ, CONTAINERS_CONF_OVERRIDE=str(ROOT / 'deploy' / 'native.conf'),
+                   POSTGRES_PASSWORD=secrets.token_hex(24))
+        for key in ('CONTAINER_HOST', 'CONTAINER_CONNECTION', 'DOCKER_HOST'):
+            env.pop(key, None)
+
+        def podman(*args, data=None):
+            return subprocess.run(['podman', '--remote=false', *args], env=env, input=data,
+                                  text=True, capture_output=True, check=True, timeout=120).stdout.strip()
+
+        network = 'factory-agent-test-' + secrets.token_hex(6)
+        podman('network', 'create', network)
+        self.addCleanup(podman, 'network', 'rm', network)
+        cid = podman('run', '--rm', '-d', '--network', network, '--network-alias', 'agent-db',
+                     '--env', 'POSTGRES_PASSWORD', '--env', 'POSTGRES_DB=omega_agent', image)
+        self.addCleanup(podman, 'rm', '-f', cid)
+        for attempt in range(60):
+            try:
+                podman('exec', cid, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 59:
+                    raise
+                time.sleep(0.5)
+
+        password = secrets.token_hex(24)
+        runtime = Mock(values={'AGENT_DB_PASSWORD': password})
+        runtime.exec.side_effect = lambda service, *args, data: podman('exec', '-i', cid, *args, data=data)
+        memory.provision(runtime)
+        memory.provision(runtime)
+        runtime.values['AGENT_DB_PASSWORD'] = secrets.token_hex(24)
+        with self.assertRaises(subprocess.CalledProcessError):
+            memory.provision(runtime)
+        runtime.values['AGENT_DB_PASSWORD'] = password
+        for statement in ('GRANT pg_read_all_data TO omega_agent',
+                          'REVOKE pg_read_all_data FROM omega_agent; ALTER ROLE omega_agent SUPERUSER'):
+            podman('exec', cid, 'psql', '-U', 'postgres', '-c', statement)
+            with self.assertRaises(subprocess.CalledProcessError) as rejected:
+                memory.provision(runtime)
+            self.assertNotIn(password, rejected.exception.stderr)
 
     def test_no_password_in_arguments_or_administrator_access_in_client(self):
         runtime = Mock(engine='podman', env={}, uri='http://factory-mlflow:5000',

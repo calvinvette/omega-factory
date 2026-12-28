@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from . import argo, memory
 from .config import ROOT
 from .local import compatible
-from .jenkins.build import REPOSITORY, artifact, basic, evidence, fetch, plane as review_item, request
+from .jenkins.build import PROJECT, REPOSITORY, artifact, basic, evidence, fetch, plane as review_item, request
 
 JOB = '/job/factory-verify/'
 HOOK = '/generic-webhook-trigger/invoke'
@@ -149,6 +149,27 @@ def check_build(runtime, sha, blob):
         raise ValueError('Plane item does not match Jenkins')
 
 
+def check_hook(runtime, sha):
+    # Jenkins hides a rejected webhook behind a 404. Prove the same event matches first.
+    url = runtime.url('jenkins') + HOOK
+    event = {'object_kind': 'push', 'ref': 'refs/heads/main', 'after': sha, 'checkout_sha': sha,
+             'project': {'path_with_namespace': PROJECT}}
+    headers = {'gwt-dry-run': 'true', 'X-Gitlab-Token': runtime.values['GITLAB_WEBHOOK_TOKEN']}
+    jobs = json.loads(request('POST', url, data=event, headers=headers)).get('jobs', {})
+    job = jobs.get('factory-verify', {})
+    expected = {'EVENT': 'push', 'PROJECT_PATH': PROJECT, 'GIT_REF': event['ref'], 'REVISION': sha}
+    if (set(jobs) != {'factory-verify'} or job.get('triggered') is not True or job.get('id') != 0
+            or job.get('resolvedVariables') != expected):
+        raise ValueError('The Jenkins dry run did not match the expected GitLab push')
+    try:
+        request('POST', url, data=event, headers={**headers, 'X-Gitlab-Token': 'invalid'})
+    except HTTPError as error:
+        if error.code not in (401, 403, 404):
+            raise
+    else:
+        raise ValueError('Jenkins accepted an invalid webhook credential')
+
+
 def verify(runtime):
     if not compatible(request('GET', runtime.url('mlflow') + '/version').decode().strip()):
         raise ValueError('Factory requires MLflow 3.18.0 or later')
@@ -158,19 +179,13 @@ def verify(runtime):
     sha, blob = fetch(runtime.url('gitlab'), runtime.values['GITLAB_READ_TOKEN'])
     check_build(runtime, sha, blob)
     check_argo(runtime, sha)
-    try:
-        request('POST', runtime.url('jenkins') + HOOK, data={}, headers={'X-Gitlab-Token': 'invalid'})
-    except HTTPError as error:
-        if error.code not in (401, 403, 404):
-            raise
-    else:
-        raise ValueError('Jenkins accepted an invalid webhook credential')
+    check_hook(runtime, sha)
     print(f'Verified GitLab {sha}, Jenkins, Nexus, Factory MLflow, Plane and manual Argo CD comparison')
 
 
 def provision(runtime):
     print('Waiting for private services and provisioning Factory credentials', flush=True)
-    wait('agent PostgreSQL', lambda: runtime.exec('agent-db', 'pg_isready', '-U', 'postgres', '-d', 'omega_agent'))
+    wait('agent PostgreSQL', lambda: runtime.exec('agent-db', 'pg_isready', '-h', 'agent-db', '-U', 'postgres', '-d', 'omega_agent'))
     memory.provision(runtime)
     for name, path in [('nexus', '/service/rest/v1/status'), ('mlflow', '/health'), ('plane', '/api/instances/'),
                        ('argocd', '/healthz'), ('gitlab', '/users/sign_in')]:

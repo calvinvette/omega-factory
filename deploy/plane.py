@@ -25,6 +25,8 @@ def configure(config):
     instance = Instance.objects.select_for_update().get()
     owner = account(config['PLANE_ADMIN_EMAIL'], 'factory-operator', 'Factory operator', config['PLANE_ADMIN_PASSWORD'])
     bot = account('jenkins@factory.example.org', 'factory-jenkins', 'Jenkins', config['PLANE_BOT_PASSWORD'])
+    if not bot.is_active or bot.is_staff or bot.is_superuser or InstanceAdmin.objects.filter(user=bot).exists():
+        raise ValueError('Unexpected Plane CI account privileges or state')
     if instance.is_setup_done and not InstanceAdmin.objects.filter(instance=instance, user=owner).exists():
         raise ValueError('Refusing to take over an existing Plane installation')
     InstanceAdmin.objects.get_or_create(instance=instance, user=owner, defaults={'role': 20, 'is_verified': True})
@@ -51,8 +53,12 @@ def configure(config):
             profile.last_workspace_id = workspace.id
             profile.is_onboarded = True
             profile.save()
-        WorkspaceMember.objects.get_or_create(workspace=workspace, member=user, defaults={'role': role})
-        ProjectMember.objects.get_or_create(project=project, workspace=workspace, member=user, defaults={'role': role})
+        workspace_member, _ = WorkspaceMember.objects.get_or_create(
+            workspace=workspace, member=user, defaults={'role': role})
+        project_member, _ = ProjectMember.objects.get_or_create(
+            project=project, workspace=workspace, member=user, defaults={'role': role})
+        if any(m.role != role or not m.is_active for m in (workspace_member, project_member)):
+            raise ValueError('Unexpected Plane workspace or project membership')
     key = 'plane_api_' + config['PLANE_API_TOKEN']
     token, _ = APIToken.objects.get_or_create(user=bot, label='Factory CI', defaults={
         'token': key, 'workspace': workspace, 'user_type': 1, 'description': 'Create candidate review items',

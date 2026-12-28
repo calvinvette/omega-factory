@@ -9,6 +9,7 @@ import secrets
 import selectors
 import subprocess as sp
 import sys
+from threading import Thread
 import time
 
 from .. import argo, bootstrap, config, memory
@@ -115,7 +116,13 @@ class Cluster:
 
     @contextmanager
     def forward(self):
+        def drain(stream):
+            # kubectl writes one line per connection even after the readiness message.
+            for _ in stream:
+                pass
+
         processes = []
+        readers = []
         try:
             with selectors.DefaultSelector() as selector:
                 for key, service in self.render.settings['forward'].items():
@@ -136,6 +143,9 @@ class Cluster:
                         if not stream.readline().startswith('Forwarding from 127.0.0.1:'):
                             raise RuntimeError('could not forward ' + name)
                         selector.unregister(stream)
+                        reader = Thread(target=drain, args=(stream,), daemon=True)
+                        reader.start()
+                        readers.append(reader)
                         print(name, self.url(name), flush=True)
             yield processes
         finally:
@@ -147,6 +157,9 @@ class Cluster:
                 except sp.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            for reader in readers:
+                reader.join()
+            for proc in processes:
                 if proc.stdout:
                     proc.stdout.close()
 

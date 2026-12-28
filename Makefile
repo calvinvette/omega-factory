@@ -56,8 +56,9 @@ down: ## Remove Factory containers and network, preserving volumes
 test: ## Run offline tests and the shared agent adapter suite
 	$(PY) -m unittest discover -s tests -v
 	$(PY) -m unittest discover -s deploy/agents -v
-test-native: ## Include the native Podman systemd health timer test
+test-native: ## Test native Podman health timers and a disposable PostgreSQL restore
 	FACTORY_TEST_NATIVE=1 $(PY) -m unittest discover -s tests -p test_local.py -v
+	FACTORY_TEST_NATIVE=1 $(PY) -m unittest discover -s tests -p test_memory.py -v
 test-api: ## Check manifests, secrets and RBAC in a temporary K3s API after docker-build
 	FACTORY_TEST_API=1 $(PY) -m unittest discover -s tests -p test_cluster_api.py -v
 lint: ## Check Python and shell syntax and names
