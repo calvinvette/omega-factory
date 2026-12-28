@@ -1,0 +1,5 @@
+# Factory operator CLI and offline checks. Agent dependencies come from the MLflow image.
+PyYAML==6.0.3
+mypy==1.19.1
+ruff==0.17.8
+types-PyYAML==6.0.12.20250915

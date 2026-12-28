@@ -1,0 +1,59 @@
+# The private Podman K3s service is replaced by the target API in Kubernetes.
+stages:
+  - [plane-db, plane-redis, plane-mq, plane-minio, mlflow-db, agent-db, gitlab, nexus, argocd-redis]
+  - [migrator, factory-mlflow, argocd-repo-server]
+  - [api, argocd-server, argocd-application-controller]
+  - [worker, beat-worker, web, admin, space, live, jenkins]
+  - [plane]
+ports:
+  gitlab: 80
+  jenkins: 8080
+  nexus: 8081
+  argocd-server: 8080
+  argocd-repo-server: 8081
+  argocd-redis: 6379
+  plane-db: 5432
+  agent-db: 5432
+  mlflow-db: 5432
+  factory-mlflow: 5000
+  plane-redis: 6379
+  plane-mq: 5672
+  plane-minio: 9000
+  api: 8000
+  web: 3000
+  live: 3000
+  space: 3000
+  admin: 3000
+  plane: 80
+forward:
+  gitlab: gitlab
+  jenkins: jenkins
+  nexus: nexus
+  argocd: argocd-server
+  plane: plane
+  mlflow: factory-mlflow
+storage:
+  gitlab-config: 1Gi
+  gitlab-data: 20Gi
+  gitlab-logs: 4Gi
+  jenkins-home: 8Gi
+  nexus-data: 16Gi
+  plane-db: 5Gi
+  plane-redis: 1Gi
+  plane-mq: 2Gi
+  plane-uploads: 10Gi
+  mlflow-db: 5Gi
+  agent-db: 5Gi
+  mlflow-artifacts: 20Gi
+# Development requests. Keep adequate headroom for GitLab upgrades and Rails provisioning.
+requests:
+  gitlab: {cpu: 800m, memory: 3000Mi}
+  jenkins: {cpu: 250m, memory: 768Mi}
+  nexus: {cpu: 250m, memory: 1200Mi}
+  api: {cpu: 200m, memory: 512Mi}
+  worker: {cpu: 150m, memory: 512Mi}
+  factory-mlflow: {cpu: 200m, memory: 640Mi}
+  plane-mq: {cpu: 100m, memory: 256Mi}
+  argocd-server: {cpu: 75m, memory: 192Mi}
+  argocd-repo-server: {cpu: 75m, memory: 192Mi}
+  argocd-application-controller: {cpu: 100m, memory: 256Mi}

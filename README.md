@@ -2,7 +2,43 @@
 
 Development environments, review automation and release controls for [Omega Platform](https://github.com/calvinvette/omega-platform). Agents can propose changes and open pull requests. Humans own merges and deployments.
 
-**Planning stage** · This repository specifies the controls to build. Hindsight Local Memory and Gortex remain independent integrations. Use synthetic examples and keep case evidence out of engineering memory.
+Run a private CI/CD environment for platform development. GitLab hosts a synthetic project. A push to `main` triggers a trusted Jenkins job that verifies the revision, writes immutable evidence to Nexus, records a run in Factory MLflow and opens a review item in Plane. Argo CD compares the same revision and waits for a human to sync it.
+
+**Factory owns its data.** Its MLflow 3.19.0 server, artifact volume, PostgreSQL databases and agent memory work independently of `omega-stack`. Stack can be running or stopped. Reserve its tracking service for production-side analysis. Use synthetic examples and keep case evidence out of engineering memory.
+
+## Start with Podman
+
+From the repository root on Linux with rootless Podman, Docker Compose v2, Git, GNU Make, Python 3.12, `uv`, `htpasswd` and a user systemd session, run the following commands. The [Podman guide](deploy/README.md) covers first boot, other engines, resources and recovery.
+
+```sh
+make install
+make dev
+make ps
+make verify
+make verify-agents
+```
+
+On first boot `make dev` creates `.env` with private, unique passwords and tokens, builds the three local images, initializes the services and verifies a real GitLab push event through the demo. Allow several minutes for the images, migrations and service startup. Use `make up` after `make stop` and `make dev` after changing an image. `make down` preserves the named volumes.
+
+| Local service | Operator login | Credential key in `.env` |
+|---|---|---|
+| [GitLab CE](http://127.0.0.1:8929/root/factory-demo) | `root` | `GITLAB_ROOT_PASSWORD` |
+| [Jenkins](http://127.0.0.1:8180/job/factory-verify/) | `admin` | `JENKINS_ADMIN_PASSWORD` |
+| [Nexus Repository OSS Core](http://127.0.0.1:8181/) | `admin` | `NEXUS_ADMIN_PASSWORD` |
+| [Argo CD](http://127.0.0.1:8182/) | `admin` | `ARGOCD_ADMIN_PASSWORD` |
+| [Plane Community](http://127.0.0.1:8183/omega/) | `PLANE_ADMIN_EMAIL` | `PLANE_ADMIN_PASSWORD` |
+| [Factory MLflow](http://127.0.0.1:15000/) | Trusted local clients only | No HTTP login |
+
+These endpoints bind to loopback. Keep the local credential file private and back it up with the service data. Initial Argo state `OutOfSync` and `Missing` is expected for the pending demo ConfigMap. A green build grants no deployment rights.
+
+**Development scope** · This installation is intended for trusted operators. [Sonatype ended updates to OSS Core](https://github.com/sonatype/nexus-public/blob/main/README.md). Keep Nexus private. The [roadmap](docs/superpowers/plans/2026-12-20-omega-factory.md) identifies outstanding release controls and untrusted code isolation.
+
+## Guides
+
+- [Podman operations, connections, replay and recovery](deploy/README.md)
+- [Kubernetes deployment, validation and cluster-specific credentials](deploy/k8s/README.md)
+- [Skills, tool-call traces, memory, Gortex sync and Hindsight Local Memory TODOs](deploy/agents/README.md)
+- [Make command reference](docs/MAKEFILE.md)
 
 - [Permission model and acceptance criteria](SPEC.md)
 - [Build plan for environments, review and release evidence](docs/superpowers/plans/2026-12-20-omega-factory.md)

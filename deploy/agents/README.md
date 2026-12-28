@@ -4,6 +4,17 @@ Use `omega_agent.py` at the point where your Python application dispatches model
 
 The deployment's MLflow 3.19.0 full image includes `mlflow` and `psycopg2`. Give the trusted runtime a private `AGENT_DATABASE_URI` for the dedicated PostgreSQL database and an HTTP(S) `MLFLOW_TRACKING_URI` for the MLflow server. The database role needs `USAGE` and `CREATE` on `public` for initialization. Keep both settings out of prompts, client code and logs.
 
+## Choose the deployment
+
+Stack and Factory share this adapter's behavior. Each owns a separate MLflow 3.19.0 server, artifact store, PostgreSQL credentials and agent memory. Keep Stack's production-side analysis separate from Factory development. Run `make verify-agents` from the appropriate repository. No remote model or hosted memory account is needed.
+
+| Deployment | Internal tracking URI | Default workstation URI |
+|---|---|---|
+| Stack | `http://mlflow:5000` | `http://127.0.0.1:5000` |
+| Factory | `http://factory-mlflow:5000` | `http://127.0.0.1:15000` |
+
+Pass the limited database login from the same deployment to a trusted application. Keep database ports private. The adapter implements PostgreSQL checkpoints and explicit fact recall. It requires no Databricks service. There is no automatic extraction, synchronization or semantic indexing of conversations.
+
 ## Integrate a turn
 
 Import from the repository root or add `deploy/agents` to the runtime's Python path. Call `initialize()` at startup. It creates `public.omega_agent_memory` if needed. Below, the authenticated user has opted into saved preferences and explicitly requested metric units.

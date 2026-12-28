@@ -1,0 +1,31 @@
+# Make commands
+
+Run these commands from `omega-factory`. Use `make help` for a short list, [Podman operations](../deploy/README.md) for local setup and [Kubernetes operations](../deploy/k8s/README.md) for a cluster. Native rootless Podman is the Linux default. Set `CONTAINER_ENGINE=docker` or `PODMAN_NATIVE=0` consistently to select another backend.
+
+| Command | Effect |
+|---|---|
+| `make install` | Create or reuse `.venv` with `uv` and install the pinned Python tools. |
+| `make configure-setup` | Fill missing values and generate independent credentials in `.env` or `FACTORY_ENV_FILE`. `configure-init` and `configure-setup-ci` are aliases. |
+| `make configure-status` | Validate ownership, mode, settings and credentials without showing their values. |
+| `make configure-update KEY=MLFLOW_PORT VALUE=15001` | Change one public setting atomically. Run `make up` to reconcile changes. |
+| `make config` | Validate Compose using the current private configuration. |
+| `make dev` | Configure, build, start, provision and verify the development installation. |
+| `make docker-build` | Build the Jenkins, Nexus and Podman K3s images. |
+| `make up` or `make docker-run` | Start using local images, run migrations, reconcile the demo and verify it. |
+| `make bootstrap` | Retry provisioning and verification against the running services. |
+| `make verify` | Check the main revision against the Jenkins report, Nexus evidence, MLflow run, Plane item and Argo CD comparison. Reject an invalid webhook. |
+| `make verify-agents` | Exercise Skill artifacts, tool traces and private PostgreSQL memory. Leaves a draft Skill and synthetic traces. |
+| `make ps` and `make logs SERVICE=jenkins` | Inspect container status or recent service logs. Handle logs as private. |
+| `make stop` and `make down` | Stop the containers or remove containers and project network. Both retain named volumes. |
+| `make lint`, `make type-check`, `make test` | Run syntax and lint checks, mypy, or the offline test suites. `make quality` runs all three. |
+| `make test-native` | Test native health timer routing on Linux with Podman and user systemd. |
+| `make test-api` | Use a disposable K3s control plane for admission, Secret and permissions tests. Build the kube image first. |
+| `make render` | Print non-secret Kubernetes resources. The first render fetches a checksum-verified Argo CD manifest. |
+| `make docker-tag`, `make docker-push` | Tag the two custom Kubernetes images or tag and publish them. Set a real `IMAGE_REGISTRY` and a release `IMAGE_TAG`. |
+| `make deploy-image` or `make docker-build-push` | Build images, tag Jenkins and Nexus, then publish both to the selected registry. |
+| `make deploy` | Install with `KUBE_CONTEXT`, `IMAGE_REGISTRY` and `IMAGE_TAG`. Set `INSTALL_CRDS=1` only for a fresh Argo CRD installation. |
+| `make forward` | Hold the six loopback port forwards until interrupted. |
+| `make verify-cluster` | Establish temporary port forwards and check a deployed candidate. Stop any existing forwards on those ports first. |
+| `make verify-cluster-agents` | Run the live agent checks in a limited Kubernetes Job. |
+
+The cluster commands require `KUBE_CONTEXT`. Use the same `NAMESPACE`, `PORT_OFFSET` and optional `STORAGE_CLASS` as the deployment. `make render` works without a context or `.env`. It uses placeholder image coordinates until `IMAGE_REGISTRY` and `IMAGE_TAG` are supplied.
