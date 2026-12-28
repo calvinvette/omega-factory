@@ -1,0 +1,21 @@
+flowchart LR
+  M[Makefile] --> Local[local.py]
+  M --> Cluster[k8s / cluster.py]
+  Config[config.py] --> Local
+  Config --> Cluster
+  Compose[compose.yml] --> Local
+  Compose --> Render[k8s / render.py]
+  Cluster --> Render
+  Local --> Init[bootstrap.py]
+  Cluster --> Init
+  Init --> Integrations[argo, plane,<br/>memory and gitlab]
+  Init --> Job[jenkins / build.py]
+  Local --> Access[identity / manage.py]
+  Access --> Accounts[provision and plane_reader]
+  Access --> Service[server and ui]
+  Service --> Auth[security.py]
+  Service --> Reports[evidence.py]
+  Reports --> Job
+  M --> Adapter[agents / omega_agent.py]
+  classDef green fill:#dcfce7,stroke:#15803d,color:#14532d
+  class Auth,Reports,Job,Accounts green

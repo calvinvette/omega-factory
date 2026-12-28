@@ -104,6 +104,10 @@ class Local:
         self.compose('up', '-d', '--no-build', 'argocd-server', 'argocd-application-controller', 'jenkins', 'gateway')
         from .bootstrap import provision
         provision(self)
+        from .identity import manage
+        if self.engine == 'podman' and manage.enabled():
+            manage.build(self)
+            manage.up(self)
 
     def exec(self, name, *args, data=None):
         return self.compose('exec', '-T', name, *args, input=data, text=True, capture_output=True).stdout
@@ -135,6 +139,9 @@ def main():
         runtime.build()
         if action == 'build':
             return
+    if action in ('stop', 'down'):
+        from .identity import manage
+        manage.stop(runtime)
     with runtime.connect():
         if action in ('up', 'dev'):
             runtime.up()

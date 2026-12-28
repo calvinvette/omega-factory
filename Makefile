@@ -42,6 +42,12 @@ bootstrap: ## Reconcile credentials and demo connections on running services
 	@$(LOCAL) bootstrap
 verify: ## Compare the main revision, report, artifact, MLflow run, Plane item and Argo application
 	@$(LOCAL) verify
+.PHONY: access-up access-stop
+access-up: ## Build and connect the Factory verification UI to Omega Identity
+	$(PY) -B -m deploy.identity.manage up
+access-stop: ## Stop the optional verification UI and remove its runtime secret
+	$(PY) -B -m deploy.identity.manage stop
+
 verify-agents: ## Verify the Skill registry, nested redacted traces and scoped memory
 	@$(LOCAL) verify-agents
 ps: ## Inspect services, including the completed migration
@@ -66,7 +72,7 @@ lint: ## Check Python and shell syntax and names
 	bash -n deploy/kube/start.sh
 type-check: ## Check the Python operator, rendering, agent and evidence code
 	$(PY) -m mypy --cache-dir .venv/.mypy_cache --explicit-package-bases --ignore-missing-imports --check-untyped-defs \
-		deploy/{local,config,bootstrap,memory,argo}.py deploy/jenkins/build.py deploy/k8s/*.py deploy/agents/omega_agent.py
+		deploy/{local,config,bootstrap,memory,argo}.py deploy/jenkins/build.py deploy/k8s/*.py deploy/agents/omega_agent.py deploy/identity/*.py
 quality: lint type-check test ## Run the offline quality checks
 
 render: ## Emit native Kubernetes YAML with Secret references only

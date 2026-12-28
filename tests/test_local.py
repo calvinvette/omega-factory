@@ -100,8 +100,14 @@ class Deployment(unittest.TestCase):
         _, env = engine_env()
         settings = browser_env(dict(DEFAULTS, PUBLIC_HOST='vpn.example.test', PUBLIC_ALIASES='192.0.2.25'))
         cmd = ['podman', '--remote=false']
-        image = subprocess.check_output([*cmd, 'build', '-q', str(ROOT / 'deploy/gateway')],
-                                        text=True, env=env, timeout=180).strip()
+        # A private checkout may have been unpacked with umask 077.
+        with tempfile.TemporaryDirectory() as context:
+            for name in ('Containerfile', 'Caddyfile'):
+                target = Path(context, name)
+                target.write_bytes((ROOT / 'deploy/gateway' / name).read_bytes())
+                target.chmod(0o600)
+            image = subprocess.check_output([*cmd, 'build', '-q', context],
+                                            text=True, env=env, timeout=180).strip()
         # Simulate Plane's bare-authority login redirect. No published ports, site credentials or external network.
         script = '''
             export MLFLOW_PASSWORD_HASH="$(printf %s disposable | caddy hash-password)"

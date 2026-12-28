@@ -1,0 +1,22 @@
+sequenceDiagram
+  actor User
+  participant UI as Factory Access
+  participant KC as Keycloak
+  participant API as Factory API
+  participant Tools as Factory tools
+  User->>UI: Open verification workspace
+  UI->>KC: Authorize with PKCE, use existing SSO if active
+  KC-->>UI: Token for Factory
+  UI->>API: Read profile and evidence
+  API->>KC: Introspect current bearer token
+  API->>Tools: Read six checks for the project
+  API-->>UI: Revision, build and sanitized results
+  User->>UI: Request verification
+  UI->>API: POST current revision from exact origin
+  alt Authorized operator and current main
+    API->>Tools: Trigger fixed Jenkins job
+    API-->>UI: 202 with queued commit ID
+    UI->>UI: Compare newer build and original revision
+  else Missing grant, stale or rate limited
+    API-->>UI: Reject request without deployment
+  end

@@ -7,33 +7,45 @@
 (factory_hosts) {
 	@unknown not host {$FACTORY_GATEWAY_HOSTS}
 	respond @unknown 421
+	map {host} {browser_scheme} {
+		localhost http
+		127.0.0.1 http
+		default {$PUBLIC_SCHEME:http}
+	}
+}
+
+(factory_proxy) {
+	reverse_proxy {args[0]} {
+		header_up X-Forwarded-Proto {browser_scheme}
+	}
 }
 
 :8929 {
 	import factory_hosts
-	reverse_proxy gitlab:80
+	import factory_proxy gitlab:80
 }
 
 :8180 {
 	import factory_hosts
-	reverse_proxy jenkins:8080
+	import factory_proxy jenkins:8080
 }
 
 :8181 {
 	import factory_hosts
-	reverse_proxy nexus:8081
+	import factory_proxy nexus:8081
 }
 
 :8182 {
 	import factory_hosts
-	reverse_proxy argocd-server:8080
+	import factory_proxy argocd-server:8080
 }
 
 :8183 {
 	import factory_hosts
 	reverse_proxy plane:80 {
+		header_up X-Forwarded-Proto {browser_scheme}
 		# Keep sign-in redirects on the browser's origin, including LAN and VPN aliases.
-		header_down Location "^http://{$PLANE_AUTHORITY_RE}($|[/?#])" "http://{http.request.hostport}$1"
+		header_down Location "^https?://{$PLANE_AUTHORITY_RE}($|[/?#])" "{browser_scheme}://{http.request.hostport}$1"
 	}
 }
 
@@ -44,6 +56,7 @@
 			admin {env.MLFLOW_PASSWORD_HASH}
 		}
 		reverse_proxy factory-mlflow:5000 {
+			header_up X-Forwarded-Proto {browser_scheme}
 			header_up -Authorization
 		}
 	}

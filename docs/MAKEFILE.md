@@ -9,7 +9,9 @@ Run these commands from `omega-factory`. Use `make help` for a short list, [Podm
 | `make configure-status` | Validate ownership, mode, settings and credentials without showing their values. |
 | `make configure-update KEY=MLFLOW_PORT VALUE=15001` | Change one public setting atomically. Run `make up` to reconcile changes. |
 | `make config` | Validate Compose with the current private configuration and generated host and origin lists. |
-| `make configure-update KEY=BIND_HOST VALUE=0.0.0.0` | Publish all six gateway ports on the next start. Set `PUBLIC_HOST` and `PUBLIC_ALIASES` as described in [LAN and VPN access](../deploy/README.md#lan-and-vpn-access). |
+| `make configure-update KEY=BIND_HOST VALUE=127.0.0.1` | Keep HTTP on loopback. Configure `PUBLIC_HOST`, `PUBLIC_ALIASES` and `PUBLIC_SCHEME` for [external TLS](../deploy/README.md#lan-and-vpn-access). |
+| `make access-up` | Build and start the optional [Factory Access](DEPLOYMENT.md) container after connecting Identity. Reconcile its limited service accounts. |
+| `make access-stop` | Stop and remove the access container and its runtime secret. The private connection file remains. |
 | `make dev` | Configure, build, start, provision and verify the development installation. |
 | `make docker-build` | Build the Jenkins, Nexus, Podman K3s and Caddy gateway images. |
 | `make up` or `make docker-run` | Start using local images, run migrations, reconcile the demo and verify it. |
@@ -19,6 +21,7 @@ Run these commands from `omega-factory`. Use `make help` for a short list, [Podm
 | `make ps` and `make logs SERVICE=jenkins` | Inspect container status or recent service logs. Handle logs as private. |
 | `make stop` and `make down` | Stop the containers or remove containers and project network. Both retain named volumes. |
 | `make lint`, `make type-check`, `make test` | Run syntax and lint checks, mypy, or the offline test suites. `make quality` runs all three. |
+| `FACTORY_TEST_BROWSER=1 make test` | Include the isolated [browser regression](TESTING_PLAN.md) after installing Playwright and Chromium. |
 | `make test-native` | Test the gateway login redirect, unknown host and anonymous MLflow rejection, health timer routing and restored agent credentials on Linux with Podman and user systemd. Runs a gateway with networking disabled and a disposable PostgreSQL container on a private test network. |
 | `make test-api` | Use a disposable K3s control plane for admission, Secret and permissions tests. Build the kube image first. |
 | `make render` | Print non-secret Kubernetes resources. The first render fetches a checksum-verified Argo CD manifest. |

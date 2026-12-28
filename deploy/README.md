@@ -22,24 +22,25 @@ make verify-agents
 
 ## LAN and VPN access
 
-The [gateway](gateway/Caddyfile) is the only Podman container that publishes ports. It forwards GitLab, Jenkins, Nexus, Argo CD, Plane and MLflow on the six configured ports. Databases, queues, object storage and the Kubernetes API have no host port. Kubernetes deployments use the separate private [port-forwarding workflow](k8s/README.md).
+The [gateway](gateway/Caddyfile) owns the six private HTTP ports. Platform TLS publishes matching HTTPS ports. The separate [Factory Access](../docs/DEPLOYMENT.md) application uses the Identity edge for shared sign-in on 8445. It forwards GitLab, Jenkins, Nexus, Argo CD, Plane and MLflow on the six configured ports. Databases, queues, object storage and the Kubernetes API have no host port. Kubernetes deployments use the separate private [port-forwarding workflow](k8s/README.md).
 
 Use the following sequence for an existing installation. Replace the example names and IP addresses with those of your host. On a new installation omit `make stop`. The setup command preserves existing passwords and adds the MLflow browser password on upgrade.
 
 ```sh
 make configure-setup
 make stop
-make configure-update KEY=PUBLIC_HOST VALUE=factory.example.ts.net
-make configure-update KEY=PUBLIC_ALIASES VALUE=192.168.1.20,factory.local,100.64.0.20
-make configure-update KEY=BIND_HOST VALUE=0.0.0.0
+make configure-update KEY=BIND_HOST VALUE=127.0.0.1
+make configure-update KEY=PUBLIC_HOST VALUE=factory.example.org
+make configure-update KEY=PUBLIC_ALIASES VALUE=localhost
+make configure-update KEY=PUBLIC_SCHEME VALUE=https
 make dev
 make verify
 make verify-agents
 ```
 
-`0.0.0.0` publishes on every IPv4 interface. Choose a `PUBLIC_HOST` reachable by the intended users for generated links. `PUBLIC_ALIASES` is a comma-separated list of other DNS names or IPv4 addresses with no ports, schemes, wildcards or spaces. The operator derives Plane and MLflow browser origins from these values and the configured ports. Loopback and `localhost` remain accepted. Run `make up` after changing addresses. Old reports retain their original URLs. On a client, for example, use `http://192.168.1.20:8183/omega/` or `http://factory.example.ts.net:8183/omega/`. To return to local access set both `BIND_HOST` and `PUBLIC_HOST` to `127.0.0.1`, set `PUBLIC_ALIASES` to `localhost`, then run `make up`.
+Use the DNS name on the certificate for `PUBLIC_HOST`. `PUBLIC_ALIASES` controls accepted private hosts, without schemes, wildcards or ports. Browser origins and generated links follow the configured scheme. Old reports retain their original URLs. Start and verify the [external TLS gateway](../docs/DEPLOYMENT.md#external-tool-urls) before opening `https://factory.example.org:8183/omega/`. Keep native endpoints restricted to trusted operators with firewall and VPN policy. The deployment does not modify firewall rules.
 
-Restrict inbound traffic to trusted clients using your LAN firewall and VPN policy. The hostname checks reject unexpected hosts but do not restrict client IPs. These HTTP endpoints rely on a trusted transport. Prefer an encrypted VPN or SSH tunnel for credentials. Avoid exposing them to the Internet. This deployment does not modify firewall rules.
+To return to a local-only installation, stop the external gateway, set `PUBLIC_SCHEME=http`, `BIND_HOST=127.0.0.1`, `PUBLIC_HOST=127.0.0.1` and `PUBLIC_ALIASES=localhost`, then run `make up`.
 
 The gateway requires HTTP Basic authentication on the published MLflow port, including on loopback. Use `admin` with `MLFLOW_UI_PASSWORD`. For an external SDK use `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` from a secret manager. Jenkins and agent checks use `http://factory-mlflow:5000` on the private container network. Keep those credentials out of URLs, command arguments and logs.
 

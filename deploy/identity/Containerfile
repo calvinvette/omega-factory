@@ -1,0 +1,19 @@
+FROM docker.io/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS adapter
+WORKDIR /adapter
+RUN npm pack --ignore-scripts --silent keycloak-js@26.2.5 && \
+    node -e "const digest = require('node:crypto').createHash('sha512').update(require('node:fs').readFileSync('keycloak-js-26.2.5.tgz')).digest('base64'); if (digest !== 'iTR3hmYXlGZbBTskgr2PrGIfIzLrts8nwja2+D1gW6Q/S83C487rhM+WvPV9dxqXv81N0QwNG9BJAM60eDQ1Yw==') process.exit(1)" && \
+    tar -xzf keycloak-js-26.2.5.tgz
+COPY ui/app.js ./app.mjs
+RUN node --check app.mjs
+
+FROM docker.io/library/python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+WORKDIR /app
+COPY build.py deploy/jenkins/build.py
+COPY security.py evidence.py server.py deploy/identity/
+COPY ui deploy/identity/ui
+COPY --from=adapter /adapter/package/lib/keycloak.js /adapter/package/lib/keycloak-dpop.js /adapter/package/lib/deprecations.js deploy/identity/ui/
+COPY --from=adapter /adapter/package/LICENSE.txt /licenses/keycloak-js.txt
+RUN chmod -R a+rX /app && python -B -c 'from deploy.identity.server import Server'
+USER 65532:65532
+EXPOSE 8080
+CMD ["python", "-B", "-m", "deploy.identity.server"]

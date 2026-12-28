@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant Dev as Development agent
+  participant Client as Factory adapter
+  participant ML as Factory MLflow
+  participant Data as Tracking store
+  participant DB as Agent PostgreSQL
+  Dev->>Client: Trace operation and nested tool calls
+  Client->>ML: Send redacted spans
+  ML->>Data: Store run metadata and artifacts
+  opt Approved Skill registration
+    Dev->>ML: Write draft Skill
+    ML-->>Dev: Retrieve artifact for verification
+  end
+  alt Explicit consent and valid scope
+    Client->>DB: Store or retrieve scoped memory with retention
+    DB-->>Client: Unexpired matching records
+  else No consent
+    Client-->>Dev: Skip memory access
+  end
+  Note over ML,DB: No fallback to the analysis environment

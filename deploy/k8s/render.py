@@ -51,15 +51,19 @@ def networks(namespace, cd):
     same: dict[str, dict] = {'podSelector': {}}
     resolver = {'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}},
                 'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}}}
+    # Ingress policies are additive. Keep the optional TLS gateway outside the application grant.
+    peers = {'podSelector': {'matchLabels': {'app.kubernetes.io/part-of': 'omega-factory'}},
+             'policyTypes': ['Ingress'], 'ingress': [{'from': [same]}]}
     return [resource('NetworkPolicy', 'factory-private', namespace, 'networking.k8s.io/v1', spec={
-        'podSelector': {}, 'policyTypes': ['Ingress', 'Egress'], 'ingress': [{'from': [same]}],
+        'podSelector': {}, 'policyTypes': ['Ingress', 'Egress'], 'ingress': [],
         'egress': [{'to': [same]}, {'to': [resolver], 'ports': [{'port': 53, 'protocol': p} for p in ('TCP', 'UDP')]}],
     }), resource('NetworkPolicy', 'factory-git', namespace, 'networking.k8s.io/v1', spec={
         'podSelector': {'matchLabels': labels('gitlab')}, 'policyTypes': ['Ingress'],
         'ingress': [{'from': [other], 'ports': [{'port': 80, 'protocol': 'TCP'}]}],
     }), resource('NetworkPolicy', 'argocd-private', cd, 'networking.k8s.io/v1', spec={
-        'podSelector': {}, 'policyTypes': ['Ingress'], 'ingress': [{'from': [same]}],
-    })]
+        'podSelector': {}, 'policyTypes': ['Ingress'], 'ingress': [],
+    }), *(resource('NetworkPolicy', 'factory-peers', ns, 'networking.k8s.io/v1', spec=peers)
+          for ns in (namespace, cd))]
 
 
 class Render:

@@ -16,6 +16,20 @@ class Kubernetes(unittest.TestCase):
         self.deployments = {doc['metadata']['name']: doc['spec']['template']['spec'] for doc in self.docs
                             if doc['kind'] == 'Deployment'}
 
+    def test_namespace_ingress_does_not_bypass_the_optional_tls_policy(self):
+        app = {'app.kubernetes.io/part-of': 'omega-factory'}
+        for doc in self.docs:
+            if doc['kind'] in ('Deployment', 'Job'):
+                self.assertLessEqual(app.items(), doc['spec']['template']['metadata']['labels'].items())
+        for ns in ('sample', 'sample-argocd'):
+            policies = [p['spec'] for p in self.docs if p['kind'] == 'NetworkPolicy'
+                        and p['metadata']['namespace'] == ns and 'Ingress' in p['spec']['policyTypes']]
+            self.assertTrue(any(p['podSelector'] == {} and not p.get('ingress') for p in policies))
+            grants = [p['podSelector'].get('matchLabels', {}) for p in policies if p.get('ingress')]
+            self.assertIn(app, grants)
+            for selector in grants:
+                self.assertLessEqual(app.items(), selector.items())
+
     def test_secret_values_and_uris_are_only_in_the_private_objects(self):
         values = {key: f'sentinel-{key}-abc' for key in PRIVATE}
         public = json.dumps(self.docs)

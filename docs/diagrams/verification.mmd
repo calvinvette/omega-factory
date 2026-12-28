@@ -1,0 +1,16 @@
+sequenceDiagram
+  participant Git as GitLab
+  participant CI as Jenkins
+  participant Repo as Nexus
+  participant ML as Factory MLflow
+  participant Work as Plane
+  participant CD as Argo CD
+  Git->>CI: Authenticated main push
+  CI->>Git: Fetch expected revision with read-only credentials
+  CI->>CI: Validate marker, branch and digest
+  CI->>Repo: Store immutable evidence or verify existing object
+  CI->>ML: Record candidate or reuse matching run
+  CI->>Work: Open or reuse review item by commit ID
+  CI->>CI: Archive report and links
+  CD->>Git: Compare source revision and desired ConfigMap
+  Note over Git,CD: Human reviews the same revision before manual sync

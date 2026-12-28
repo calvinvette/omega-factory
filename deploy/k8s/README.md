@@ -50,6 +50,12 @@ The installer creates a mode `0600` file under `${XDG_CONFIG_HOME:-$HOME/.config
 
 The API server and controller use projected [service account tokens](https://kubernetes.io/docs/concepts/security/service-accounts/). Other Factory workloads disable automatic token mounting. The Argo controller can discover namespaces and change only demo ConfigMaps outside its own namespace. A [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) limits Factory traffic to its own namespace, DNS and the Argo repo server's GitLab connection. Argo CD needs access to the Kubernetes API. There is no public Ingress or LoadBalancer.
 
+## Optional TLS listeners
+
+The parent `deploy/tls/kubernetes.py` renderer accepts private services and a TLS Secret in one namespace. Render Argo CD separately in its own namespace. Select only the necessary ports. The Factory and Argo namespaces deny ingress by default and permit same-namespace traffic to pods labeled `app.kubernetes.io/part-of=omega-factory`. Keep that label off the optional TLS gateway. Its ingress policy grants access to local pods labeled `omega-tls-client=factory`. Review other matching policies because their grants combine. Test trusted and untrusted clients with the actual CNI.
+
+The gateway terminates TLS. It does not supply Factory Access or native authentication. Protect direct MLflow and administrative endpoints separately. See [deployment](../../docs/DEPLOYMENT.md) for the Podman SSO integration and scope.
+
 ## Access and maintenance
 
 The installer opens temporary forwards for provisioning. `make forward` holds the six operator ports open until interrupted. The default offset avoids the local Podman ports. With the defaults, open GitLab at `127.0.0.1:18929`, Jenkins at `18180`, Nexus at `18181`, Argo CD at `18182`, Plane at `18183` and MLflow at `25000`, all over loopback HTTP. The application accounts match the [quick start](../../README.md) with one exception. The MLflow forward goes straight to the internal service and has no HTTP login. Keep forwards on loopback. The Podman gateway, `MLFLOW_UI_PASSWORD` and LAN settings apply only to the Podman installation. Stop existing forwards before deploying or running `make verify-cluster`.

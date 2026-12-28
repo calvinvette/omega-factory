@@ -9,20 +9,29 @@ import hudson.util.Secret
 import org.jenkinsci.plugins.gwt.GenericTrigger
 import org.jenkinsci.plugins.gwt.GenericVariable
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl
-import hudson.security.FullControlOnceLoggedInAuthorizationStrategy
+import hudson.model.Item
+import hudson.security.AuthorizationMatrixProperty
+import hudson.security.ProjectMatrixAuthorizationStrategy
+import org.jenkinsci.plugins.matrixauth.PermissionEntry
+import org.jenkinsci.plugins.matrixauth.inheritance.InheritParentStrategy
 import hudson.security.HudsonPrivateSecurityRealm
 import jenkins.model.Jenkins
 import jenkins.model.JenkinsLocationConfiguration
 
-// Dedicated development controller. Registration is disabled and the sole local user is an operator.
+// Registration stays disabled. The evidence reader has no build or configuration access.
 def jenkins = Jenkins.get()
-def permissions = new FullControlOnceLoggedInAuthorizationStrategy()
-permissions.setAllowAnonymousRead(false)
+def reader = PermissionEntry.user('factory-reader')
+def permissions = new ProjectMatrixAuthorizationStrategy()
+permissions.add(Jenkins.ADMINISTER, PermissionEntry.user('admin'))
+permissions.add(Jenkins.READ, reader)
 jenkins.setAuthorizationStrategy(permissions)
 def realm = new HudsonPrivateSecurityRealm(false)
 jenkins.setSecurityRealm(realm)
 if (!realm.getAllUsers().any { it.id == 'admin' }) {
     realm.createAccount('admin', System.getenv('JENKINS_ADMIN_PASSWORD'))
+}
+if (!realm.getAllUsers().any { it.id == 'factory-reader' }) {
+    realm.createAccount('factory-reader', System.getenv('JENKINS_READER_PASSWORD'))
 }
 jenkins.setNumExecutors(1)
 jenkins.setSlaveAgentPort(-1)
@@ -44,6 +53,8 @@ if (old == null) {
 
 def job = jenkins.getItem('factory-verify') ?: jenkins.createProject(FreeStyleProject, 'factory-verify')
 job.setDescription('Validate one demo ConfigMap, record evidence and open a review in Plane. Deployment is manual.')
+job.removeProperty(AuthorizationMatrixProperty.class)
+job.addProperty(new AuthorizationMatrixProperty([(Item.READ): [reader] as Set], new InheritParentStrategy()))
 job.setConcurrentBuild(false)
 job.setBuildDiscarder(new LogRotator(30, 100, 30, 100))
 def trigger = new GenericTrigger([

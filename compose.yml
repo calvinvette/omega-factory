@@ -20,7 +20,7 @@ x-live: &live
   LIVE_SERVER_SECRET_KEY: ${PLANE_LIVE_SECRET:?run make configure-setup}
 x-plane-env: &plane-env
   <<: *live
-  WEB_URL: http://${PUBLIC_HOST}:${PLANE_PORT}
+  WEB_URL: ${PUBLIC_SCHEME:-http}://${PUBLIC_HOST}:${PLANE_PORT}
   CORS_ALLOWED_ORIGINS: ${FACTORY_PLANE_ORIGINS:?use make up}
   APP_DOMAIN: ${PUBLIC_HOST}
   SECRET_KEY: ${PLANE_SECRET_KEY:?required}
@@ -73,6 +73,7 @@ services:
       - '${BIND_HOST:-127.0.0.1}:${PLANE_PORT}:8183'
       - '${BIND_HOST:-127.0.0.1}:${MLFLOW_PORT}:15000'
     environment:
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
       FACTORY_GATEWAY_HOSTS: ${FACTORY_GATEWAY_HOSTS:?use make up}
       PLANE_AUTHORITY_RE: ${FACTORY_PLANE_AUTHORITY_RE:?use make up}
       MLFLOW_UI_PASSWORD: ${MLFLOW_UI_PASSWORD:?run make configure-setup}
@@ -96,7 +97,7 @@ services:
     environment:
       GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?required}
       GITLAB_OMNIBUS_CONFIG: |
-        external_url 'http://${PUBLIC_HOST}:${GITLAB_PORT}'
+        external_url '${PUBLIC_SCHEME:-http}://${PUBLIC_HOST}:${GITLAB_PORT}'
         nginx['listen_port'] = 80
         nginx['listen_https'] = false
         package['modify_kernel_parameters'] = false
@@ -145,14 +146,15 @@ services:
     volumes: [jenkins-home:/var/jenkins_home]
     environment:
       JAVA_OPTS: -Djenkins.install.runSetupWizard=false -Xmx640m -XX:ActiveProcessorCount=2
-      JENKINS_URL: http://${PUBLIC_HOST}:${JENKINS_PORT}/
+      JENKINS_URL: ${PUBLIC_SCHEME:-http}://${PUBLIC_HOST}:${JENKINS_PORT}/
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?required}
+      JENKINS_READER_PASSWORD: ${JENKINS_READER_PASSWORD:?required}
       GITLAB_WEBHOOK_TOKEN: ${GITLAB_WEBHOOK_TOKEN:?required}
       GITLAB_READ_TOKEN: ${GITLAB_READ_TOKEN:?required}
       GITLAB_URL: http://gitlab
-      GITLAB_PUBLIC_URL: http://${PUBLIC_HOST}:${GITLAB_PORT}
+      GITLAB_PUBLIC_URL: ${PUBLIC_SCHEME:-http}://${PUBLIC_HOST}:${GITLAB_PORT}
       NEXUS_URL: http://nexus:8081
-      NEXUS_PUBLIC_URL: http://${PUBLIC_HOST}:${NEXUS_PORT}
+      NEXUS_PUBLIC_URL: ${PUBLIC_SCHEME:-http}://${PUBLIC_HOST}:${NEXUS_PORT}
       NEXUS_PUBLISH_PASSWORD: ${NEXUS_PUBLISH_PASSWORD:?required}
       PLANE_URL: http://api:8000
       PLANE_API_TOKEN: ${PLANE_API_TOKEN:?required}
