@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import yaml
@@ -31,8 +32,16 @@ def upstream():
     path = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'omega-factory' / f'argo-{RELEASE}.yaml'
     if path.is_file():
         return templates(path.read_bytes())
-    with urlopen(URL, timeout=60) as stream:
-        content = stream.read()
+    for delay in (1, 2, 4, None):
+        try:
+            with urlopen(URL, timeout=60) as stream:
+                content = stream.read()
+            break
+        except HTTPError as error:
+            if delay is None or error.code not in (500, 502, 503, 504):
+                raise
+            error.close()
+            time.sleep(delay)
     docs = templates(content)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)

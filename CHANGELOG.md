@@ -13,6 +13,6 @@
 ### Changed
 
 - The native agent-memory restore test uses ephemeral PostgreSQL storage and checks that the fixture cannot leave a persistent database volume behind.
-
+- The Argo CD installer and Kubernetes renderer retry temporary HTTP server failures up to three times on a cache miss. A digest mismatch still stops the operation before parsing or caching the manifest.
 - Factory keeps development credentials, metadata, traces and artifacts separate from Stack. Retain the private configuration when upgrading an existing installation.
 - Bootstrap checks previously provisioned identities and repeat deliveries. Gateway and Jenkins images set explicit read permissions on packaged application files so builds from restrictive checkouts remain usable by the container user.

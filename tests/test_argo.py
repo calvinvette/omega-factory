@@ -1,7 +1,52 @@
 import base64
+import hashlib
+import io
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 
 from deploy import argo
+
+
+class ManifestDownload(unittest.TestCase):
+    def setUp(self):
+        cache = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, XDG_CACHE_HOME=cache))
+        self.path = Path(cache) / 'omega-factory' / f'argo-{argo.RELEASE}.yaml'
+        self.fetch = self.enterContext(patch.object(argo, 'urlopen'))
+        self.sleep = self.enterContext(patch.object(argo.time, 'sleep'))
+
+    def test_transient_error_then_verified_cache_hit(self):
+        content = b'kind: Service\n'
+        self.fetch.side_effect = [HTTPError(argo.URL, 503, 'busy', {}, None), io.BytesIO(content)]
+        with patch.object(argo, 'SHA', hashlib.sha256(content).hexdigest()):
+            self.assertEqual(argo.upstream(), [{'kind': 'Service'}])
+            self.assertEqual(argo.upstream(), [{'kind': 'Service'}])
+        self.assertEqual(self.fetch.call_args_list, [call(argo.URL, timeout=60)] * 2)
+        self.sleep.assert_called_once_with(1)
+        self.assertEqual(self.path.read_bytes(), content)
+
+    def test_retry_budget_and_permanent_error(self):
+        for code, attempts in ((404, 1), (503, 4)):
+            with self.subTest(code=code):
+                self.fetch.reset_mock()
+                self.fetch.side_effect = HTTPError(argo.URL, code, 'unavailable', {}, None)
+                with self.assertRaises(HTTPError):
+                    argo.upstream()
+                self.assertEqual(self.fetch.call_count, attempts)
+                self.assertFalse(self.path.exists())
+        self.assertEqual(self.sleep.call_args_list, [call(1), call(2), call(4)])
+
+    def test_digest_error_is_never_retried_or_cached(self):
+        self.fetch.return_value = io.BytesIO(b'untrusted')
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            argo.upstream()
+        self.fetch.assert_called_once()
+        self.sleep.assert_not_called()
+        self.assertFalse(self.path.exists())
 
 
 class Argo(unittest.TestCase):
