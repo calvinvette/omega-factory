@@ -104,7 +104,7 @@ def application(namespace, demo, url, token):
         'namespaceResourceWhitelist': [{'group': '', 'kind': 'ConfigMap'}],
     })
     repository = secret('factory-demo-repo', namespace, {
-        'type': 'git', 'project': 'factory', 'url': url, 'username': 'oauth2', 'password': token,
+        'type': 'git', 'project': 'factory', 'url': url, 'username': 'factory-argo', 'password': token,
     }, **{'argocd.argoproj.io/secret-type': 'repository'})
     app = resource('Application', 'factory-demo', namespace, 'argoproj.io/v1alpha1', spec={
         'project': 'factory', 'destination': destination,

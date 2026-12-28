@@ -16,34 +16,18 @@ from .config import DEFAULTS, ROOT, env_path, load
 PROJECT = 'omega-factory'
 NETWORK = PROJECT + '_default'
 MLFLOW_IMAGE = 'ghcr.io/mlflow/mlflow:v3.19.0-full@sha256:12f5b73739987707dd1aad93c2d8b7d6cac0a12afd3562d183ecfc38ac4b216b'
-PROBE = '''import json,sys,urllib.request as http
-base=sys.argv[1]
-version=http.urlopen(base+'/version',timeout=4).read(80).decode().strip()
-req=http.Request(base+'/api/2.0/mlflow/experiments/search',b'{"max_results":1}',{'Content-Type':'application/json'})
-with http.urlopen(req,timeout=4) as r:
-    assert isinstance(json.load(r),dict)
-print(version)'''
+MLFLOW_URI = 'http://factory-mlflow:5000'
 
 
 def compatible(version):
     return bool(re.fullmatch(r'\d+\.\d+\.\d+', version)) and tuple(map(int, version.split('.'))) >= (3, 18, 0)
 
 
-def tracking(mode, stack_uri, probe):
-    if mode not in ('local', 'stack', 'auto'):
-        raise ValueError('invalid MLflow mode')
-    if mode != 'local' and probe(stack_uri):
-        return 'stack', stack_uri
-    if mode == 'stack':
-        raise RuntimeError('Stack MLflow is unavailable or below 3.18, check the server origin and allowed hosts')
-    return 'local', 'http://factory-mlflow:5000'
-
-
 def engine_env():
     engine = os.environ.get('CONTAINER_ENGINE', 'podman')
     if engine not in ('podman', 'docker'):
         raise ValueError('CONTAINER_ENGINE must be podman or docker')
-    env = {k: v for k, v in os.environ.items() if k not in DEFAULTS and not k.startswith('COMPOSE_')}
+    env = {k: v for k, v in os.environ.items() if k not in DEFAULTS and not k.startswith(('COMPOSE_', 'MLFLOW_'))}
     if engine == 'podman' and env.get('PODMAN_NATIVE', '1' if sys.platform == 'linux' else '0') == '1':
         env['CONTAINERS_CONF_OVERRIDE'] = str(ROOT / 'deploy/native.conf')
         for key in ('CONTAINER_HOST', 'CONTAINER_CONNECTION', 'DOCKER_HOST', 'DOCKER_CONTEXT'):
@@ -94,28 +78,16 @@ class Local:
     def __init__(self, values):
         self.values = values
         self.engine, self.env = engine_env()
-        self.mode, self.uri = 'local', 'http://factory-mlflow:5000'
+        self.uri = MLFLOW_URI
 
     def run(self, *args, **kwargs):
         return sp.run([self.engine, *args], cwd=ROOT, env=self.env, check=True, **kwargs)
-
-    def probe(self, url):
-        try:
-            result = self.run('run', '--rm', '--entrypoint', 'python', MLFLOW_IMAGE, '-c', PROBE, url,
-                              capture_output=True, text=True, timeout=75)
-            return compatible(result.stdout.strip())
-        except (sp.CalledProcessError, sp.TimeoutExpired):
-            return False
-
-    def select(self):
-        self.mode, self.uri = tracking(self.values['MLFLOW_MODE'], self.values['STACK_MLFLOW_URI'], self.probe)
-        print(f'MLflow mode {self.mode} ({self.uri})', flush=True)
 
     @contextmanager
     def connect(self):
         with provider(self.engine, self.env) as (cli, env):
             self.args = [*cli, '--env-file', str(env_path()), '-p', PROJECT, '-f', str(ROOT / 'compose.yml')]
-            self.provider_env = dict(env, MLFLOW_TRACKING_URI=self.uri)
+            self.provider_env = env
             yield self
 
     def compose(self, *args, **kwargs):
@@ -123,16 +95,13 @@ class Local:
 
     def up(self):
         self.compose('config', '--quiet')
-        if self.mode == 'local':
-            self.compose('--profile', 'fallback', 'up', '-d', '--no-build', 'factory-mlflow')
+        self.compose('up', '-d', '--no-build', 'factory-mlflow')
         self.compose('up', '-d', '--no-build', 'gitlab', 'nexus', 'kube', 'argocd-redis', 'plane', 'agent-db')
         from .argo import initialize
         initialize(self)
         self.compose('up', '-d', '--no-build', 'argocd-server', 'argocd-application-controller', 'jenkins')
         from .bootstrap import provision
         provision(self)
-        if self.mode == 'stack':
-            self.compose('--profile', 'fallback', 'stop', 'factory-mlflow', 'mlflow-db')
 
     def exec(self, name, *args, data=None):
         return self.compose('exec', '-T', name, *args, input=data, text=True, capture_output=True).stdout
@@ -164,8 +133,6 @@ def main():
         runtime.build()
         if action == 'build':
             return
-    if action in ('up', 'dev', 'bootstrap', 'verify', 'verify-agents', 'compose'):
-        runtime.select()
     with runtime.connect():
         if action in ('up', 'dev'):
             runtime.up()
@@ -178,9 +145,9 @@ def main():
         elif action == 'compose':
             runtime.compose(*opts.args)
         elif action == 'config':
-            runtime.compose('--profile', 'fallback', 'config', '--quiet')
+            runtime.compose('config', '--quiet')
         else:
-            runtime.compose('--profile', 'fallback', action, *opts.args)
+            runtime.compose(action, *opts.args)
 
 
 if __name__ == '__main__':

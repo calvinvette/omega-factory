@@ -1,4 +1,4 @@
-"""Factory owns its agent state even when Stack provides tracking."""
+"""Factory uses a dedicated agent store and its own MLflow tracking endpoint."""
 import re
 import subprocess
 

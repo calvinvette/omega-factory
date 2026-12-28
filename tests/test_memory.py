@@ -8,7 +8,7 @@ from deploy import memory
 
 
 class AgentMemory(unittest.TestCase):
-    def test_independent_of_optional_mlflow_and_plane_databases(self):
+    def test_independent_of_mlflow_and_plane_databases(self):
         services = yaml.safe_load((ROOT / 'compose.yml').read_text())['services']
         db = services['agent-db']
         self.assertNotIn('profiles', db)

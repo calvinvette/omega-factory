@@ -129,7 +129,7 @@ services:
       NEXUS_PUBLISH_PASSWORD: ${NEXUS_PUBLISH_PASSWORD:?required}
       PLANE_URL: http://api:8000
       PLANE_API_TOKEN: ${PLANE_API_TOKEN:?required}
-      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://factory-mlflow:5000}
+      MLFLOW_TRACKING_URI: http://factory-mlflow:5000
     healthcheck:
       <<: *probe
       test: [CMD, curl, -fsS, http://127.0.0.1:8080/login]
@@ -307,7 +307,6 @@ services:
 
   mlflow-db:
     <<: *default
-    profiles: [fallback]
     image: *postgres
     environment:
       POSTGRES_USER: mlflow
@@ -319,7 +318,6 @@ services:
 
   factory-mlflow:
     <<: *default
-    profiles: [fallback]
     image: ghcr.io/mlflow/mlflow:v3.19.0-full@sha256:12f5b73739987707dd1aad93c2d8b7d6cac0a12afd3562d183ecfc38ac4b216b
     command: [mlflow, server, --host, 0.0.0.0, --port, '5000', --workers, '1', --serve-artifacts, --artifacts-destination, /artifacts]
     environment:

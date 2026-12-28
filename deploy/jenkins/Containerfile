@@ -13,4 +13,5 @@ RUN set -eu; install -d -o jenkins -g jenkins /usr/share/jenkins/ref/plugins; \
       echo "$checksum  $dest" | sha256sum -c -; chown jenkins:jenkins "$dest"; \
     done </opt/factory/plugins.lock
 COPY --chown=jenkins:jenkins init.groovy /usr/share/jenkins/ref/init.groovy.d/omega.groovy.override
+COPY build.py /opt/factory/build.py
 USER jenkins

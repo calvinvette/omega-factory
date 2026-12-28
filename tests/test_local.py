@@ -43,13 +43,13 @@ class Configuration(unittest.TestCase):
 
     def test_invalid_update_is_atomic_and_duplicates_are_refused(self):
         self.invoke('setup')
-        self.invoke('update', '-k', 'MLFLOW_MODE', '-v', 'local')
+        self.invoke('update', '-k', 'MLFLOW_PORT', '-v', '15100')
         original = self.path.read_bytes()
-        self.assertIn(b'MLFLOW_MODE=local', original)
-        self.invoke('update', '-k', 'MLFLOW_MODE', '-v', 'typo', ok=False)
+        self.assertIn(b'MLFLOW_PORT=15100', original)
+        self.invoke('update', '-k', 'MLFLOW_MODE', '-v', 'stack', ok=False)
         self.invoke('update', '-k', 'GITLAB_PORT', '-v', '0', ok=False)
         self.assertEqual(self.path.read_bytes(), original)
-        self.path.write_bytes(original + b'\nMLFLOW_MODE=stack\n')
+        self.path.write_bytes(original + b'\nMLFLOW_PORT=15000\n')
         self.invoke('setup', ok=False)
 
     def test_setup_refuses_symlink(self):
@@ -61,17 +61,16 @@ class Configuration(unittest.TestCase):
 
 
 class Deployment(unittest.TestCase):
-    def test_local_is_forced_and_auto_prefers_a_working_stack(self):
-        from deploy.local import tracking
-        stack = 'http://host.containers.internal:5000'
-        fallback = 'http://factory-mlflow:5000'
-        self.assertEqual(tracking('auto', stack, lambda url: url == stack), ('stack', stack))
-        self.assertEqual(tracking('auto', stack, lambda url: False), ('local', fallback))
-        self.assertEqual(tracking('local', stack, lambda url: self.fail('forced local probed Stack')), ('local', fallback))
-        with self.assertRaises(RuntimeError):
-            tracking('stack', stack, lambda url: False)
-        with self.assertRaises(ValueError):
-            tracking('unknown', stack, lambda url: True)
+    def test_factory_ignores_external_tracking_configuration(self):
+        from unittest.mock import patch
+        from deploy.local import Local
+        from deploy.config import DEFAULTS
+        with patch.dict(os.environ, MLFLOW_TRACKING_URI='http://production:5000', MLFLOW_TRACKING_TOKEN='secret'):
+            runtime = Local(DEFAULTS)
+            self.assertEqual(runtime.uri, 'http://factory-mlflow:5000')
+            self.assertNotIn('MLFLOW_TRACKING_URI', runtime.env)
+            self.assertNotIn('MLFLOW_TRACKING_TOKEN', runtime.env)
+        self.assertFalse(any(k in DEFAULTS for k in ('MLFLOW_MODE', 'STACK_MLFLOW_URI', 'KUBE_MLFLOW_URI')))
 
     @unittest.skipUnless(os.environ.get('FACTORY_TEST_NATIVE') == '1', 'requires Linux user systemd and Podman')
     def test_native_systemd_probe_uses_the_same_storage_as_compose(self):
@@ -90,7 +89,7 @@ class Deployment(unittest.TestCase):
         for version in ('3.10.0', '3.9.2', '3.17.9', '3.18.0rc0', 'OK', '3.19'):
             self.assertFalse(compatible(version), version)
 
-    def test_private_ports_persistent_state_and_optional_tracking_tier(self):
+    def test_private_ports_persistent_state_and_dedicated_tracking_tier(self):
         data = yaml.safe_load((ROOT / 'compose.yml').read_text())
         services = data['services']
         published = {name for name, spec in services.items() if spec.get('ports')}
@@ -103,8 +102,9 @@ class Deployment(unittest.TestCase):
                 self.assertTrue(str(port).startswith('${BIND_HOST:-127.0.0.1}:'), name)
         for name in ['gitlab', 'jenkins', 'nexus', 'plane-db', 'plane-minio', 'factory-mlflow', 'mlflow-db', 'kube']:
             self.assertTrue(services[name]['volumes'], name)
-        self.assertEqual({k for k, v in services.items() if 'fallback' in v.get('profiles', [])},
-                         {'factory-mlflow', 'mlflow-db'})
+        self.assertFalse(any('profiles' in spec for spec in services.values()))
+        self.assertEqual(services['jenkins']['environment']['MLFLOW_TRACKING_URI'], 'http://factory-mlflow:5000')
+        self.assertIn('@mlflow-db:5432/', services['factory-mlflow']['environment']['MLFLOW_BACKEND_STORE_URI'])
         self.assertFalse(any(k.endswith('ADMIN_PASSWORD') or k == 'GITLAB_ROOT_PASSWORD'
                              for k in services['jenkins']['environment'] if k != 'JENKINS_ADMIN_PASSWORD'))
         self.assertNotIn('MLFLOW_DB_PASSWORD', str(services['jenkins']))

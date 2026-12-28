@@ -7,7 +7,6 @@ import re
 import secrets
 import stat
 import tempfile
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / '.env.example'
@@ -36,8 +35,6 @@ def env_path():
 def validate(values):
     if set(values) != set(DEFAULTS):
         raise ValueError('unexpected or missing settings, compare the installation with .env.example')
-    if values['MLFLOW_MODE'] not in ('local', 'stack', 'auto'):
-        raise ValueError('MLFLOW_MODE must be auto, stack or local')
     ports = [v for k, v in values.items() if k.endswith('_PORT')]
     if (any(not re.fullmatch('[1-9][0-9]{3,4}', p) or not 1024 <= int(p) <= 65535 for p in ports)
             or len(set(ports)) != len(ports)):
@@ -50,11 +47,6 @@ def validate(values):
         raise ValueError('PUBLIC_HOST must be a hostname or IPv4 address')
     if not re.fullmatch(r'[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', values['PLANE_ADMIN_EMAIL']):
         raise ValueError('invalid Plane administrator email')
-    for key in ('KUBE_MLFLOW_URI', 'STACK_MLFLOW_URI'):
-        uri = urlsplit(values[key])
-        if (uri.scheme not in ('http', 'https') or not uri.hostname or uri.username or uri.password
-                or not re.fullmatch(r'https?://[a-zA-Z0-9.-]+(:[0-9]+)?', values[key]) or uri.port == 0):
-            raise ValueError(f'{key} must be a server origin without credentials or a path')
     if len({values[k] for k in PRIVATE}) != len(PRIVATE):
         raise ValueError('private credentials must be distinct')
     for key in PRIVATE:
@@ -73,6 +65,9 @@ def load(*, setup=False, update=None):
     old = path.read_text() if path.exists() else ''
     values = parse(old)
     if setup:
+        # Upgrade early development installations while preserving all private values.
+        for key in ('MLFLOW_MODE', 'STACK_MLFLOW_URI', 'KUBE_MLFLOW_URI'):
+            values.pop(key, None)
         for key, default in DEFAULTS.items():
             if key not in values or (key in PRIVATE and values[key] == 'GENERATE'):
                 values[key] = secrets.token_hex(24) if key in PRIVATE else default
@@ -113,6 +108,6 @@ def main():
     try:
         update = (args.key, args.value) if args.action == 'update' else None
         values = load(setup=args.action == 'setup', update=update)
-        print(f'Factory configuration ready, {len(PRIVATE)} private settings, MLflow {values["MLFLOW_MODE"]}')
+        print(f'Factory configuration ready, {len(PRIVATE)} private settings, dedicated MLflow on port {values["MLFLOW_PORT"]}')
     except (ValueError, OSError) as error:
         parser.error(str(error))
