@@ -1,0 +1,16 @@
+FROM docker.io/library/python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS python
+FROM docker.io/jenkins/jenkins:2.580.3-jdk21@sha256:161ec15b027ea80911256552191034bf2aaede1aa39dd06ca1fef60d9b585be5
+USER root
+COPY --from=python /usr/local/bin/python3.11 /usr/local/bin/python3
+COPY --from=python /usr/local/lib/python3.11 /usr/local/lib/python3.11
+COPY --from=python /usr/local/lib/libpython3.11.so.1.0 /usr/local/lib/libpython3.11.so.1.0
+RUN ldconfig && python3 -c 'import hashlib, json, ssl, urllib.request'
+COPY plugins.lock /opt/factory/plugins.lock
+RUN set -eu; install -d -o jenkins -g jenkins /usr/share/jenkins/ref/plugins; \
+    while read -r plugin version checksum; do \
+      dest="/usr/share/jenkins/ref/plugins/$plugin.jpi"; \
+      curl -fsSL --retry 3 --max-time 180 "https://updates.jenkins.io/download/plugins/$plugin/$version/$plugin.hpi" -o "$dest"; \
+      echo "$checksum  $dest" | sha256sum -c -; chown jenkins:jenkins "$dest"; \
+    done </opt/factory/plugins.lock
+COPY --chown=jenkins:jenkins init.groovy /usr/share/jenkins/ref/init.groovy.d/omega.groovy.override
+USER jenkins

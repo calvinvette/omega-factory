@@ -1,0 +1,355 @@
+name: omega-factory
+
+x-plane-image: &backend docker.io/makeplane/plane-backend:v1.5.3@sha256:089694ff9a074367a621fcf535d5b855b8a15d03cdac77fd3ff0c50a44030f6a
+x-postgres: &postgres docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+x-argo: &argocd quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910
+x-default: &default
+  restart: unless-stopped
+x-probe: &probe
+  interval: 20s
+  timeout: 8s
+  retries: 12
+  start_period: 45s
+x-pg-ready: &pg-ready
+  <<: *probe
+  test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+x-live: &live
+  REDIS_URL: redis://plane-redis:6379/0
+  REDIS_HOST: plane-redis
+  API_BASE_URL: http://api:8000
+  LIVE_SERVER_SECRET_KEY: ${PLANE_LIVE_SECRET:?run make configure-setup}
+x-plane-env: &plane-env
+  <<: *live
+  WEB_URL: http://${PUBLIC_HOST}:${PLANE_PORT}
+  CORS_ALLOWED_ORIGINS: http://${PUBLIC_HOST}:${PLANE_PORT}
+  APP_DOMAIN: ${PUBLIC_HOST}
+  SECRET_KEY: ${PLANE_SECRET_KEY:?required}
+  DATABASE_URL: postgresql://plane:${PLANE_DB_PASSWORD:?required}@plane-db:5432/plane
+  PGHOST: plane-db
+  PGDATABASE: plane
+  POSTGRES_DB: plane
+  POSTGRES_USER: plane
+  POSTGRES_PASSWORD: ${PLANE_DB_PASSWORD:?required}
+  POSTGRES_PORT: '5432'
+  AMQP_URL: amqp://plane:${PLANE_MQ_PASSWORD:?required}@plane-mq:5672/plane
+  USE_MINIO: '1'
+  AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+  AWS_ACCESS_KEY_ID: factoryplane
+  AWS_SECRET_ACCESS_KEY: ${PLANE_STORE_PASSWORD:?required}
+  AWS_S3_BUCKET_NAME: uploads
+  AWS_REGION: us-east-1
+  MINIO_ENDPOINT_SSL: '0'
+  GUNICORN_WORKERS: '1'
+  ENABLE_SIGNUP: '0'
+  ENABLE_TELEMETRY: '0'
+  DEBUG: '0'
+x-argo-env: &argo-env
+  REDIS_PASSWORD: ${ARGOCD_REDIS_PASSWORD:?required}
+  GOMAXPROCS: '2'
+x-cluster-env: &cluster-env
+  <<: *argo-env
+  KUBERNETES_SERVICE_HOST: kube
+  KUBERNETES_SERVICE_PORT: '6443'
+x-argo-service: &argo-service
+  <<: *default
+  image: *argocd
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+services:
+  gitlab:
+    <<: *default
+    image: docker.io/gitlab/gitlab-ce:19.7.0-ce.0@sha256:ee679d1bf127f7494bf39b8028193b4fab2dc71705856c19fc6f78ef94fc3716
+    hostname: gitlab
+    shm_size: 256m
+    mem_limit: 4608m
+    ports: ['${BIND_HOST:-127.0.0.1}:${GITLAB_PORT}:80']
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?required}
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://${PUBLIC_HOST}:${GITLAB_PORT}'
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        package['modify_kernel_parameters'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+        gitlab_rails['gitlab_signup_enabled'] = false
+        gitlab_rails['smtp_enable'] = false
+        gitlab_rails['gitlab_email_enabled'] = false
+        gitlab_rails['gitlab_default_projects_features_builds'] = false
+        puma['worker_processes'] = 0
+        puma['min_threads'] = 1
+        puma['max_threads'] = 4
+        sidekiq['concurrency'] = 5
+        postgresql['shared_buffers'] = '128MB'
+        prometheus_monitoring['enable'] = false
+        gitlab_kas['enable'] = false
+        registry['enable'] = false
+        letsencrypt['enable'] = false
+    volumes: [gitlab-config:/etc/gitlab, gitlab-data:/var/opt/gitlab, gitlab-logs:/var/log/gitlab]
+    healthcheck:
+      <<: *probe
+      start_period: 5m
+      test: [CMD, curl, -fsS, http://127.0.0.1/-/readiness]
+
+  nexus:
+    <<: *default
+    image: localhost/omega-factory-nexus:local
+    mem_limit: 1792m
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    ports: ['${BIND_HOST:-127.0.0.1}:${NEXUS_PORT}:8081']
+    volumes: [nexus-data:/nexus-data]
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD-SHELL
+        - >-
+          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8081;
+          printf "GET /service/rest/v1/status/writable HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3;
+          read -t 4 -r _ status _ <&3; [[ "$$status" == 200 ]]'
+
+  jenkins:
+    <<: *default
+    image: localhost/omega-factory-jenkins:local
+    mem_limit: 1408m
+    ports: ['${BIND_HOST:-127.0.0.1}:${JENKINS_PORT}:8080']
+    volumes: [jenkins-home:/var/jenkins_home]
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false -Xmx640m -XX:ActiveProcessorCount=2
+      JENKINS_URL: http://${PUBLIC_HOST}:${JENKINS_PORT}/
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?required}
+      GITLAB_WEBHOOK_TOKEN: ${GITLAB_WEBHOOK_TOKEN:?required}
+      GITLAB_READ_TOKEN: ${GITLAB_READ_TOKEN:?required}
+      GITLAB_URL: http://gitlab
+      GITLAB_PUBLIC_URL: http://${PUBLIC_HOST}:${GITLAB_PORT}
+      NEXUS_URL: http://nexus:8081
+      NEXUS_PUBLIC_URL: http://${PUBLIC_HOST}:${NEXUS_PORT}
+      NEXUS_PUBLISH_PASSWORD: ${NEXUS_PUBLISH_PASSWORD:?required}
+      PLANE_URL: http://api:8000
+      PLANE_API_TOKEN: ${PLANE_API_TOKEN:?required}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://factory-mlflow:5000}
+    healthcheck:
+      <<: *probe
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/login]
+
+  # Podman only. The Kubernetes installer uses the target API and projected tokens.
+  kube:
+    <<: *default
+    image: localhost/omega-factory-kube:local
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 960m
+    environment: {GOMAXPROCS: '2', GOMEMLIMIT: 660MiB}
+    volumes: [kube-data:/var/lib/rancher/k3s, server-auth:/auth/server, controller-auth:/auth/controller]
+    networks:
+      default:
+        aliases: [kubernetes.default.svc]
+    healthcheck:
+      <<: *probe
+      test: [CMD, kubectl, get, --raw=/readyz]
+
+  argocd-redis:
+    <<: *default
+    image: docker.io/library/redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    environment: *argo-env
+    user: redis
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" | redis-server - --save '' --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      <<: *probe
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+
+  argocd-repo-server:
+    <<: *argo-service
+    mem_limit: 512m
+    environment: *argo-env
+    command: [argocd-repo-server, --redis=argocd-redis:6379, --parallelismlimit=2]
+    depends_on: [argocd-redis]
+
+  argocd-server:
+    <<: *argo-service
+    mem_limit: 512m
+    ports: ['${BIND_HOST:-127.0.0.1}:${ARGOCD_PORT}:8080']
+    environment: *cluster-env
+    command: [argocd-server, -n, argocd, --insecure, --redis=argocd-redis:6379, --repo-server=argocd-repo-server:8081]
+    volumes: [server-auth:/var/run/secrets/kubernetes.io/serviceaccount:ro]
+    depends_on: [kube, argocd-repo-server]
+
+  argocd-application-controller:
+    <<: *argo-service
+    hostname: argocd-application-controller-0
+    mem_limit: 640m
+    environment: *cluster-env
+    command: [argocd-application-controller, -n, argocd, --redis=argocd-redis:6379, --repo-server=argocd-repo-server:8081, --status-processors=2, --operation-processors=1]
+    volumes: [controller-auth:/var/run/secrets/kubernetes.io/serviceaccount:ro]
+    depends_on: [kube, argocd-repo-server]
+
+  plane-db:
+    <<: *default
+    image: *postgres
+    environment:
+      POSTGRES_USER: plane
+      POSTGRES_DB: plane
+      POSTGRES_PASSWORD: ${PLANE_DB_PASSWORD:?required}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    healthcheck: *pg-ready
+    volumes: [plane-db:/var/lib/postgresql/data]
+
+  plane-redis:
+    <<: *default
+    image: docker.io/valkey/valkey:7.2.11-alpine@sha256:10328d00120dc14fbc87b2ed61b7677ddbb0d011e705361b4788329a0ec69a93
+    volumes: [plane-redis:/data]
+    healthcheck:
+      <<: *probe
+      test: [CMD, valkey-cli, ping]
+
+  plane-mq:
+    <<: *default
+    image: docker.io/library/rabbitmq:4.2-alpine@sha256:260a1a45e055e8481ca5665bc4468e94b094200f6a58f11e3be0839adf702011
+    hostname: plane-mq
+    environment:
+      RABBITMQ_DEFAULT_USER: plane
+      RABBITMQ_DEFAULT_PASS: ${PLANE_MQ_PASSWORD:?required}
+      RABBITMQ_DEFAULT_VHOST: plane
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: +S 2:2
+    volumes: [plane-mq:/var/lib/rabbitmq]
+    healthcheck:
+      <<: *probe
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+
+  plane-minio:
+    <<: *default
+    image: docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+    command: [server, /export, --console-address, ':9090']
+    environment:
+      MINIO_ROOT_USER: factoryplane
+      MINIO_ROOT_PASSWORD: ${PLANE_STORE_PASSWORD:?required}
+    volumes: [plane-uploads:/export]
+
+  migrator:
+    image: *backend
+    environment: *plane-env
+    command: [./bin/docker-entrypoint-migrator.sh]
+    depends_on:
+      plane-db: {condition: service_healthy}
+
+  api:
+    <<: *default
+    image: *backend
+    environment: *plane-env
+    command: [./bin/docker-entrypoint-api.sh]
+    depends_on:
+      migrator: {condition: service_completed_successfully}
+      plane-redis: {condition: service_started}
+      plane-minio: {condition: service_started}
+      plane-mq: {condition: service_started}
+    healthcheck:
+      <<: *probe
+      test: [CMD-SHELL, "python -c 'import urllib.request as u;u.urlopen(\"http://127.0.0.1:8000/api/instances/\",timeout=5)'" ]
+
+  worker:
+    <<: *default
+    image: *backend
+    environment: *plane-env
+    command: [celery, -A, plane, worker, -l, info, --concurrency=2]
+    depends_on: [api]
+
+  beat-worker:
+    <<: *default
+    image: *backend
+    environment: *plane-env
+    command: [./bin/docker-entrypoint-beat.sh]
+    depends_on: [api]
+
+  web:
+    <<: *default
+    image: docker.io/makeplane/plane-frontend:v1.5.3@sha256:bcc142874c9aafc9d44e21348cce55482f5fbc896bf1d09c136dea70eaa04445
+    depends_on: [api]
+  admin:
+    <<: *default
+    image: docker.io/makeplane/plane-admin:v1.5.3@sha256:1fddfeb4deb2f48f0cfa1c5f94da50bb152ee4454440f0c4e69702f6c43ec9fa
+    depends_on: [api]
+  space:
+    <<: *default
+    image: docker.io/makeplane/plane-space:v1.5.3@sha256:6566e53bae230d5046bc961043eb2599d20e68fc911bb43c6f5a3082dc47c947
+    depends_on: [api]
+  live:
+    <<: *default
+    image: docker.io/makeplane/plane-live:v1.5.3@sha256:cad30d244c8bedd366fa3f8cded6db9840f6197fb749d44f9ac5275f32417eea
+    environment: *live
+    depends_on: [api, plane-redis]
+  plane:
+    <<: *default
+    image: docker.io/makeplane/plane-proxy:v1.5.3@sha256:8b363d89c35954f28974ea1c2c65de12102ffe92cda9bfa111dd28299454573a
+    ports: ['${BIND_HOST:-127.0.0.1}:${PLANE_PORT}:80']
+    environment:
+      SITE_ADDRESS: ':80'
+      FILE_SIZE_LIMIT: '5242880'
+      BUCKET_NAME: uploads
+      TRUSTED_PROXIES: '127.0.0.1/32'
+    depends_on: [web, api, worker, beat-worker, space, live, admin]
+
+  agent-db:
+    <<: *default
+    image: *postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: omega_agent
+      POSTGRES_PASSWORD: ${AGENT_PG_ADMIN_PASSWORD:?required}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes: [agent-db:/var/lib/postgresql/data]
+    healthcheck: *pg-ready
+
+  mlflow-db:
+    <<: *default
+    profiles: [fallback]
+    image: *postgres
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_DB: mlflow
+      POSTGRES_PASSWORD: ${MLFLOW_DB_PASSWORD:?required}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes: [mlflow-db:/var/lib/postgresql/data]
+    healthcheck: *pg-ready
+
+  factory-mlflow:
+    <<: *default
+    profiles: [fallback]
+    image: ghcr.io/mlflow/mlflow:v3.19.0-full@sha256:12f5b73739987707dd1aad93c2d8b7d6cac0a12afd3562d183ecfc38ac4b216b
+    command: [mlflow, server, --host, 0.0.0.0, --port, '5000', --workers, '1', --serve-artifacts, --artifacts-destination, /artifacts]
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${MLFLOW_DB_PASSWORD:?required}@mlflow-db:5432/mlflow
+      MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_SERVER_SECRET:?required}
+      MLFLOW_SERVER_ALLOWED_HOSTS: factory-mlflow:5000,localhost:5000,127.0.0.1:5000,localhost:${MLFLOW_PORT},127.0.0.1:${MLFLOW_PORT},${PUBLIC_HOST}:${MLFLOW_PORT}
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: 'false'
+      MLFLOW_ENABLE_AI_GATEWAY: 'false'
+      MLFLOW_DISABLE_TELEMETRY: 'true'
+    ports: ['${BIND_HOST:-127.0.0.1}:${MLFLOW_PORT}:5000']
+    volumes: [mlflow-artifacts:/artifacts]
+    depends_on:
+      mlflow-db: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: [CMD-SHELL, "python -c 'import urllib.request as u;u.urlopen(\"http://127.0.0.1:5000/health\",timeout=5)'" ]
+
+volumes:
+  gitlab-config: {}
+  gitlab-data: {}
+  gitlab-logs: {}
+  jenkins-home: {}
+  nexus-data: {}
+  kube-data: {}
+  server-auth: {}
+  controller-auth: {}
+  plane-db: {}
+  plane-redis: {}
+  plane-mq: {}
+  plane-uploads: {}
+  agent-db: {}
+  mlflow-db: {}
+  mlflow-artifacts: {}

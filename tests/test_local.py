@@ -1,0 +1,110 @@
+"""Factory setup, endpoint selection and service boundaries."""
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Configuration(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'factory.env'
+
+    def invoke(self, *args, ok=True):
+        result = subprocess.run([sys.executable, '-B', 'scripts/config-manager', *args],
+                                env=dict(os.environ, FACTORY_ENV_FILE=str(self.path)), cwd=ROOT,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
+        return result.stdout + result.stderr
+
+    def test_setup_keeps_distinct_private_values_and_hides_them_from_status(self):
+        output = self.invoke('setup')
+        original = self.path.read_text()
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        output += self.invoke('setup') + self.invoke('status')
+        self.assertEqual(self.path.read_text(), original)
+        env = dict(line.split('=', 1) for line in original.splitlines() if line and not line.startswith('#'))
+        values = [env[key] for key in ('GITLAB_ROOT_PASSWORD', 'JENKINS_ADMIN_PASSWORD',
+                  'NEXUS_ADMIN_PASSWORD', 'ARGOCD_ADMIN_PASSWORD', 'PLANE_ADMIN_PASSWORD',
+                  'MLFLOW_DB_PASSWORD', 'PLANE_DB_PASSWORD', 'GITLAB_WEBHOOK_TOKEN')]
+        self.assertEqual(len(set(values)), len(values))
+        output += self.invoke('status')
+        for value in values:
+            self.assertGreaterEqual(len(value), 32)
+            self.assertNotIn(value, output)
+
+    def test_invalid_update_is_atomic_and_duplicates_are_refused(self):
+        self.invoke('setup')
+        self.invoke('update', '-k', 'MLFLOW_MODE', '-v', 'local')
+        original = self.path.read_bytes()
+        self.assertIn(b'MLFLOW_MODE=local', original)
+        self.invoke('update', '-k', 'MLFLOW_MODE', '-v', 'typo', ok=False)
+        self.invoke('update', '-k', 'GITLAB_PORT', '-v', '0', ok=False)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.path.write_bytes(original + b'\nMLFLOW_MODE=stack\n')
+        self.invoke('setup', ok=False)
+
+    def test_setup_refuses_symlink(self):
+        innocent = self.path.with_name('other')
+        innocent.write_text('do not overwrite')
+        self.path.symlink_to(innocent)
+        self.invoke('setup', ok=False)
+        self.assertEqual(innocent.read_text(), 'do not overwrite')
+
+
+class Deployment(unittest.TestCase):
+    def test_local_is_forced_and_auto_prefers_a_working_stack(self):
+        from deploy.local import tracking
+        stack = 'http://host.containers.internal:5000'
+        fallback = 'http://factory-mlflow:5000'
+        self.assertEqual(tracking('auto', stack, lambda url: url == stack), ('stack', stack))
+        self.assertEqual(tracking('auto', stack, lambda url: False), ('local', fallback))
+        self.assertEqual(tracking('local', stack, lambda url: self.fail('forced local probed Stack')), ('local', fallback))
+        with self.assertRaises(RuntimeError):
+            tracking('stack', stack, lambda url: False)
+        with self.assertRaises(ValueError):
+            tracking('unknown', stack, lambda url: True)
+
+    @unittest.skipUnless(os.environ.get('FACTORY_TEST_NATIVE') == '1', 'requires Linux user systemd and Podman')
+    def test_native_systemd_probe_uses_the_same_storage_as_compose(self):
+        from deploy.local import engine_env, provider
+        engine, env = engine_env()
+        with provider(engine, env) as (_, api_env):
+            info = ['podman', 'info', '--format', '{{.Store.GraphRoot}}']
+            native = subprocess.check_output(info, env=env)
+            checked = subprocess.check_output(['systemd-run', '--user', '--pipe', '--wait', '--quiet', *info], env=api_env)
+            self.assertEqual(checked, native)
+
+    def test_version_is_compared_numerically_and_preview_servers_are_excluded(self):
+        from deploy.local import compatible
+        for version in ('3.18.0', '3.19.0', '3.100.1', '4.0.0'):
+            self.assertTrue(compatible(version), version)
+        for version in ('3.10.0', '3.9.2', '3.17.9', '3.18.0rc0', 'OK', '3.19'):
+            self.assertFalse(compatible(version), version)
+
+    def test_private_ports_persistent_state_and_optional_tracking_tier(self):
+        data = yaml.safe_load((ROOT / 'compose.yml').read_text())
+        services = data['services']
+        published = {name for name, spec in services.items() if spec.get('ports')}
+        self.assertEqual(published, {'gitlab', 'jenkins', 'argocd-server', 'nexus', 'plane', 'factory-mlflow'})
+        for name, spec in services.items():
+            self.assertFalse(spec.get('privileged'), name)
+            self.assertNotIn(':latest', spec['image'])
+            self.assertNotIn('sock', str(spec.get('volumes', [])))
+            for port in spec.get('ports', []):
+                self.assertTrue(str(port).startswith('${BIND_HOST:-127.0.0.1}:'), name)
+        for name in ['gitlab', 'jenkins', 'nexus', 'plane-db', 'plane-minio', 'factory-mlflow', 'mlflow-db', 'kube']:
+            self.assertTrue(services[name]['volumes'], name)
+        self.assertEqual({k for k, v in services.items() if 'fallback' in v.get('profiles', [])},
+                         {'factory-mlflow', 'mlflow-db'})
+        self.assertFalse(any(k.endswith('ADMIN_PASSWORD') or k == 'GITLAB_ROOT_PASSWORD'
+                             for k in services['jenkins']['environment'] if k != 'JENKINS_ADMIN_PASSWORD'))
+        self.assertNotIn('MLFLOW_DB_PASSWORD', str(services['jenkins']))
